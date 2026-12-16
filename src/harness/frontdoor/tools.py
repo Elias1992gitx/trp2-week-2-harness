@@ -3,6 +3,7 @@
 import time
 from typing import Any
 
+from harness.factory import stages
 from harness.traffic import channel, idempotency
 from harness.world import client as world_client
 
@@ -116,6 +117,12 @@ async def after_reply(tool: str, args: dict[str, Any], output: dict[str, Any] | 
             return {"tools": len(tools) if tools is not None else None}
 
         await idempotency.once("discover", order_id, run)
+
+        async def build() -> dict[str, Any]:
+            await stages.build(order_id)
+            return {}
+
+        await idempotency.once("build", order_id, build)
 
 
 async def handle(tool: str, args: dict[str, Any], run_id: str | None = None) -> dict[str, Any]:

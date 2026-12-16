@@ -17,6 +17,9 @@ async def deliver(args: dict[str, Any], run_id: str | None = None) -> dict[str, 
     request_id = args["request_id"]
 
     async def serve() -> dict[str, Any]:
+        from harness.factory import stages  # late import: stages imports the world client
+
+        stages.restore(args.get("product_id", ""))
         live = registry.live(args.get("product_id", ""))
         if live is None:
             result = {

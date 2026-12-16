@@ -34,6 +34,7 @@ def order_args(order_id="o-1", mcp_url="https://world.example/mcp"):
 class FakeWorld:
     def __init__(self):
         self.opened_with = []
+        self.calls = []
 
     def connect(self, url, token):
         self.opened_with.append((url, token))
@@ -46,7 +47,13 @@ class FakeWorld:
                 input_schema={"type": "object", "properties": {"what": {"type": "string"}}},
                 output_schema=None,
             )
-            yield SimpleNamespace(list_tools=_async(SimpleNamespace(tools=[tool])))
+            async def call_tool(name, args):
+                self.calls.append((name, args))
+                return SimpleNamespace(is_error=False, structured_content={"ok": True}, content=[])
+
+            yield SimpleNamespace(
+                list_tools=_async(SimpleNamespace(tools=[tool])), call_tool=call_tool
+            )
 
         return cm()
 
@@ -65,13 +72,13 @@ async def test_discovery_saves_tools_without_tokens(monkeypatch):
     out = await tools.handle("submit_order", args)
     await tools.after_reply("submit_order", args, out)
 
-    assert world.opened_with == [("https://world.example/mcp", TOKEN)]
+    assert set(world.opened_with) == {("https://world.example/mcp", TOKEN)}
     saved = json.loads(Path("docs/world-tools/run_1.json").read_text())
     assert [t["name"] for t in saved] == ["view"]
     for f in Path("docs/world-tools").iterdir():
         assert "secret" not in f.read_text()
-    note = (await tools.handle("order_status", {"order_id": "o-1"}))["note"]
-    assert "1 world tools" in note
+    status = await tools.handle("order_status", {"order_id": "o-1"})
+    assert status["state"] == "live"
 
 
 async def test_repeat_order_discovers_once(monkeypatch):
@@ -81,7 +88,9 @@ async def test_repeat_order_discovers_once(monkeypatch):
     for _ in range(2):
         out = await tools.handle("submit_order", args)
         await tools.after_reply("submit_order", args, out)
-    assert len(world.opened_with) == 1
+    # one list_tools + one mark_build_complete, not repeated for the second order
+    assert len(world.opened_with) == 2
+    assert [name for name, _ in world.calls] == ["mark_build_complete"]
 
 
 async def test_placeholder_world_is_skipped(monkeypatch):
@@ -103,8 +112,8 @@ async def test_unreachable_world_does_not_raise(monkeypatch):
     out = await tools.handle("submit_order", args)
     await tools.after_reply("submit_order", args, out)
     order = idempotency.store().get("orders", "o-1")
-    assert order["state"] == "queued"
-    assert "could not reach" in order["note"]
+    assert order["state"] == "failed"
+    assert "Build failed" in order["note"]
 
 
 async def test_other_tools_start_no_background_work(monkeypatch):
