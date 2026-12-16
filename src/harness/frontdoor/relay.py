@@ -60,15 +60,36 @@ def _log(msg: str) -> None:
 
 
 async def _handle_item(session: ClientSession, item: dict[str, Any]) -> None:
+    """Handle one item. Never raises: a failure here must not drop the connection."""
+    message_id = item.get("message_id", "?")
+    try:
+        await _process_item(session, item)
+    except Exception as e:
+        _log(f"item {message_id} failed: {_describe_error(e)}")
+
+
+async def _call_with_retry(session: ClientSession, tool: str, args: dict[str, Any]) -> Any:
+    try:
+        return _result_json(await session.call_tool(tool, args))
+    except Exception:
+        await anyio.sleep(0.5)
+        return _result_json(await session.call_tool(tool, args))
+
+
+async def _process_item(session: ClientSession, item: dict[str, Any]) -> None:
     message_id = item["message_id"]
     kind = item.get("kind")
-    label = item.get("tool") or item.get("type") or ""
-    await session.call_tool("endpoint_inbox_ack", {"message_id": message_id})
+    tool = item.get("tool") or ("describe" if kind == "health" else "")
+    label = tool or item.get("type") or ""
+    try:
+        await session.call_tool("endpoint_inbox_ack", {"message_id": message_id})
+    except Exception as e:  # still answer: an unacked item is only offered again
+        _log(f"ack failed for {message_id}: {_describe_error(e)}")
 
     reply: dict[str, Any] = {"message_id": message_id}
     try:
         if kind in ("call", "health"):
-            reply["output"] = await tools.handle(item.get("tool", ""), item.get("args") or {})
+            reply["output"] = await tools.handle(tool, item.get("args") or {})
         elif kind == "webhook":
             reply["output"] = {}
         elif kind == "probe":
@@ -82,7 +103,7 @@ async def _handle_item(session: ClientSession, item: dict[str, Any]) -> None:
         reply.pop("output", None)
         reply["error"] = {"code": "internal_error", "message": type(e).__name__}
 
-    status = _result_json(await session.call_tool("endpoint_reply", reply))
+    status = await _call_with_retry(session, "endpoint_reply", reply)
     outcome = "error " + reply["error"]["code"] if "error" in reply else "ok"
     _log(f"{kind} {label} {message_id}: {outcome} -> {status}")
 
