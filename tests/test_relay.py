@@ -157,3 +157,21 @@ async def test_one_failed_poll_does_not_drop_the_connection():
         async with anyio.create_task_group() as tg:
             tg.start_soon(relay._poll, fake, tg)
     assert "endpoint_reply" in fake.names()  # the poller survived the failure and kept serving
+
+
+async def test_too_many_polls_waits_instead_of_reconnecting(monkeypatch):
+    monkeypatch.setattr(relay, "POLL_WAIT_S", 0.1)
+
+    class Busy(FakeRelay):
+        async def call_tool(self, name, args, **kwargs):
+            self.calls.append((name, args))
+            if name == "endpoint_inbox_next" and self.names().count("endpoint_inbox_next") <= 6:
+                text = '{"error": {"code": "relay_too_many_polls"}}'
+                return SimpleNamespace(is_error=True, structured_content=None, content=[SimpleNamespace(text=text)])
+            await anyio.sleep(10)
+
+    fake = Busy()
+    with anyio.move_on_after(1.5):
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(relay._poll, fake, tg)  # would raise after 5 counted failures
+    assert fake.names().count("endpoint_inbox_next") >= 7

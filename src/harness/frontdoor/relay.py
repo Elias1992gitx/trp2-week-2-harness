@@ -15,8 +15,10 @@ from harness import config
 from harness.frontdoor import tools
 from harness.traffic import idempotency
 
-# Long polls waiting at once (the relay allows at most 4).
-POLLERS = 3
+# Long polls waiting at once. The relay allows at most 4 per endpoint, and polls
+# from a just-stopped process still count for up to POLL_WAIT_S: 2 + 2 fits.
+POLLERS = 2
+POLL_WAIT_S = 20
 # Consecutive failed polls (in one poller) before the whole connection is rebuilt.
 POLL_FAILURES_BEFORE_RECONNECT = 5
 # Tools answered at once, with no ack round trip first.
@@ -156,10 +158,17 @@ async def _poll(session: ClientSession, tg: Any) -> None:
     while True:
         try:
             result = await session.call_tool(
-                "endpoint_inbox_next", {"wait_s": 20}, read_timeout_seconds=40
+                "endpoint_inbox_next", {"wait_s": POLL_WAIT_S}, read_timeout_seconds=40
             )
+            data = _result_json(result)
             failures = 0
         except Exception as e:
+            if "relay_too_many_polls" in str(e):
+                # Polls left open by an earlier process still count until they
+                # time out. Not a broken connection: wait one poll length.
+                _log("relay busy with older polls; waiting")
+                await anyio.sleep(POLL_WAIT_S)
+                continue
             # One slow poll must not drop the connection: that would cancel
             # deliveries in flight. Reconnect only after repeated failures.
             failures += 1
@@ -168,7 +177,6 @@ async def _poll(session: ClientSession, tg: Any) -> None:
             _log(f"poll failed ({_describe_error(e)}); retrying")
             await anyio.sleep(1)
             continue
-        data = _result_json(result)
         item = data.get("item") if isinstance(data, dict) and "item" in data else data
         if item:
             tg.start_soon(_handle_item, session, item)
