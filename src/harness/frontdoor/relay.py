@@ -1,1 +1,124 @@
 """Relay transport: inbox_next -> inbox_ack -> handle -> endpoint_reply loop."""
+
+import contextlib
+import json
+import time
+from collections.abc import AsyncIterator
+from typing import Any
+
+import anyio
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
+
+from harness import config
+from harness.frontdoor import tools
+
+
+@contextlib.asynccontextmanager
+async def connect() -> AsyncIterator[ClientSession]:
+    """Open an MCP session to the Sim Hours relay with the relay key."""
+    http = create_mcp_http_client(
+        headers={"Authorization": f"Bearer {config.SIMHOURS_RELAY_KEY}"}
+    )
+    async with http:
+        async with streamable_http_client(config.SIMHOURS_RELAY_URL, http_client=http) as (
+            read,
+            write,
+        ):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                yield session
+
+
+def _result_json(result: Any) -> Any:
+    """Read a relay tool result: structured content first, else JSON text."""
+    if result.is_error:
+        text = " ".join(c.text for c in result.content if getattr(c, "text", None))
+        raise RuntimeError(f"relay tool error: {text[:300]}")
+    if result.structured_content is not None:
+        return result.structured_content
+    for c in result.content:
+        if getattr(c, "text", None):
+            try:
+                return json.loads(c.text)
+            except json.JSONDecodeError:
+                return c.text
+    return None
+
+
+def _describe_error(e: BaseException) -> str:
+    """Name the innermost errors of an ExceptionGroup, without their arguments."""
+    if isinstance(e, BaseExceptionGroup):
+        return ", ".join(_describe_error(x) for x in e.exceptions)
+    return f"{type(e).__name__}: {str(e)[:120]}"
+
+
+def _log(msg: str) -> None:
+    # Never log args, bodies or tokens: submit_order carries the world tokens.
+    print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+
+
+async def _handle_item(session: ClientSession, item: dict[str, Any]) -> None:
+    message_id = item["message_id"]
+    kind = item.get("kind")
+    label = item.get("tool") or item.get("type") or ""
+    await session.call_tool("endpoint_inbox_ack", {"message_id": message_id})
+
+    reply: dict[str, Any] = {"message_id": message_id}
+    try:
+        if kind in ("call", "health"):
+            reply["output"] = await tools.handle(item.get("tool", ""), item.get("args") or {})
+        elif kind == "webhook":
+            reply["output"] = {}
+        elif kind == "probe":
+            reply["output"] = {"status": 200, "body": {}}
+        else:
+            raise tools.ToolError("unknown_kind", f"unknown item kind {kind!r}")
+    except tools.ToolError as e:
+        reply.pop("output", None)
+        reply["error"] = {"code": e.code, "message": e.message[:500]}
+    except Exception as e:  # never leave an item unanswered
+        reply.pop("output", None)
+        reply["error"] = {"code": "internal_error", "message": type(e).__name__}
+
+    status = _result_json(await session.call_tool("endpoint_reply", reply))
+    outcome = "error " + reply["error"]["code"] if "error" in reply else "ok"
+    _log(f"{kind} {label} {message_id}: {outcome} -> {status}")
+
+
+async def serve() -> None:
+    """Poll the relay inbox forever; reconnect after any connection failure."""
+    backoff = 1
+    while True:
+        try:
+            async with connect() as session:
+                _log("connected to Sim Hours relay; polling inbox")
+                backoff = 1
+                async with anyio.create_task_group() as tg:
+                    while True:
+                        result = await session.call_tool(
+                            "endpoint_inbox_next", {"wait_s": 20}, read_timeout_seconds=40
+                        )
+                        data = _result_json(result)
+                        item = data.get("item") if isinstance(data, dict) and "item" in data else data
+                        if item:
+                            tg.start_soon(_handle_item, session, item)
+        except Exception as e:
+            _log(f"relay connection lost ({_describe_error(e)}); retrying in {backoff}s")
+            await anyio.sleep(backoff)
+            backoff = min(backoff * 2, 30)
+
+
+async def list_tools() -> None:
+    """Print the relay's tools and their input schemas (uses no health checks)."""
+    async with connect() as session:
+        result = await session.list_tools()
+        for tool in result.tools:
+            print(f"## {tool.name}")
+            if tool.description:
+                print(tool.description)
+            print(json.dumps(tool.input_schema, indent=2))
+            if getattr(tool, "output_schema", None):
+                print("output:", json.dumps(tool.output_schema, indent=2))
+            print()

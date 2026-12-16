@@ -1,0 +1,98 @@
+## endpoint_inbox_next
+Long-poll for the next item Sim Hours sends this endpoint: {message_id, run_id, kind (call|webhook|probe|health), tool + args (call, health), type + webhook_id + body (webhook), request (probe), deadline}. Waits up to wait_s (default 20, at most 25); item is null when none came.
+{
+  "properties": {
+    "wait_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 25.0
+    }
+  },
+  "type": "object",
+  "additionalProperties": false
+}
+
+## endpoint_reply
+Answer an inbox item by message_id with output (a JSON object: the tool's output, a probe's {status, body}, or {} for a webhook) or error {code}. The first answer wins; status is accepted, duplicate, expired or unknown.
+{
+  "properties": {
+    "message_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,160}$"
+    },
+    "output": {
+      "type": "object"
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_.]{0,63}$"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    }
+  },
+  "required": [
+    "message_id"
+  ],
+  "type": "object",
+  "additionalProperties": false
+}
+
+## endpoint_inbox_ack
+Acknowledge an item you are working on, so it is not handed out again before its deadline (unacknowledged items come again after 30 s).
+{
+  "properties": {
+    "message_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,160}$"
+    }
+  },
+  "required": [
+    "message_id"
+  ],
+  "type": "object",
+  "additionalProperties": false
+}
+
+## run_webhook_send
+Send a run webhook from your app into one of this endpoint's runs (instead of the signed POST to /api/hooks/runs/{run_id}); recorded the same way. webhook_id makes a repeat a no-op.
+{
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "webhook_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,128}$"
+    },
+    "type": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "data": {
+      "type": "object"
+    },
+    "in_reply_to": {
+      "type": "string",
+      "maxLength": 64
+    }
+  },
+  "required": [
+    "run_id",
+    "webhook_id",
+    "type"
+  ],
+  "type": "object",
+  "additionalProperties": false
+}
+
