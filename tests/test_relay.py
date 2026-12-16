@@ -18,11 +18,6 @@ MESSAGE_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,160}$")
 ERROR_CODE = re.compile(r"^[a-z][a-z0-9_.]{0,63}$")
 
 
-@pytest.fixture
-def anyio_backend():
-    return "asyncio"
-
-
 class FakeRelay:
     """Records relay calls; can add latency or fail ack / the first reply."""
 
@@ -96,12 +91,12 @@ async def test_slow_tools_ack_in_parallel_with_the_work():
     assert anyio.current_time() - start < 1.5
 
 
-async def test_unbuilt_tool_returns_a_valid_error():
+async def test_unknown_tool_returns_a_valid_error():
     fake = FakeRelay()
-    await relay._handle_item(fake, {"message_id": "m5", "kind": "call", "tool": "deliver", "args": {}})
+    await relay._handle_item(fake, {"message_id": "m5", "kind": "call", "tool": "nope", "args": {}})
     reply = fake.last_reply()
     assert_valid_reply(reply)
-    assert reply["error"]["code"] == "not_implemented"
+    assert reply["error"]["code"] == "unknown_tool"
 
 
 async def test_webhook_is_answered_with_empty_object():
@@ -111,6 +106,18 @@ async def test_webhook_is_answered_with_empty_object():
         {"message_id": "m6", "kind": "webhook", "type": "approval.decided", "webhook_id": "w", "body": {}},
     )
     assert fake.last_reply() == {"message_id": "m6", "output": {}}
+
+
+async def test_repeated_webhook_id_is_recorded_once():
+    from harness.traffic import idempotency
+
+    fake = FakeRelay()
+    first = {"message_id": "a1", "kind": "webhook", "type": "t", "webhook_id": "wh1", "body": {"n": 1}}
+    again = {"message_id": "a2", "kind": "webhook", "type": "t", "webhook_id": "wh1", "body": {"n": 2}}
+    await relay._handle_item(fake, first)
+    await relay._handle_item(fake, again)
+    assert fake.last_reply() == {"message_id": "a2", "output": {}}
+    assert idempotency.store().get("webhooks", "wh1")["body"] == {"n": 1}
 
 
 async def test_failed_ack_still_replies():

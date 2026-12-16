@@ -13,6 +13,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 
 from harness import config
 from harness.frontdoor import tools
+from harness.traffic import idempotency
 
 # Long polls waiting at once (the relay allows at most 4).
 POLLERS = 3
@@ -102,6 +103,21 @@ async def _ack(session: ClientSession, message_id: str) -> None:
         _log(f"ack failed for {message_id}: {_describe_error(e)}")
 
 
+async def _webhook(item: dict[str, Any]) -> dict[str, Any]:
+    """Record a webhook once per webhook_id; a repeat gets the same {} and changes nothing."""
+    webhook_id = item.get("webhook_id") or item["message_id"]
+
+    async def record() -> dict[str, Any]:
+        idempotency.store().put(
+            "webhooks",
+            webhook_id,
+            {"run_id": item.get("run_id"), "type": item.get("type"), "body": item.get("body")},
+        )
+        return {}
+
+    return await idempotency.once("webhook_reply", webhook_id, record)
+
+
 async def _answer(
     session: ClientSession,
     item: dict[str, Any],
@@ -113,9 +129,9 @@ async def _answer(
     reply: dict[str, Any] = {"message_id": message_id}
     try:
         if kind in ("call", "health"):
-            reply["output"] = await tools.handle(tool, item.get("args") or {})
+            reply["output"] = await tools.handle(tool, item.get("args") or {}, item.get("run_id"))
         elif kind == "webhook":
-            reply["output"] = {}
+            reply["output"] = await _webhook(item)
         elif kind == "probe":
             reply["output"] = {"status": 200, "body": {}}
         else:
