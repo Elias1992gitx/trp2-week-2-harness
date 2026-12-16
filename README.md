@@ -58,8 +58,17 @@ cp .env.example .env
 ## Run
 
 ```bash
-uv run harness
+uv run harness               # connect to the relay and serve (keep it running)
+uv run harness --list-tools  # print the relay's tool schemas (uses no health checks)
 ```
+
+## Test
+
+```bash
+uv run pytest -v
+```
+
+The tests use a fake relay session: no network, no key, and none of the 100 daily health checks.
 
 ## Register in Sim Hours
 

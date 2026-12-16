@@ -17,3 +17,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/harness"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
