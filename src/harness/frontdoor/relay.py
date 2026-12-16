@@ -151,6 +151,9 @@ async def _answer(
     outcome = "error " + reply["error"]["code"] if "error" in reply else "ok"
     _log(f"{kind} {label} {message_id}: {outcome} -> {status}")
 
+    if kind == "call" and "output" in reply:
+        await tools.after_reply(tool, item.get("args") or {}, reply["output"])
+
 
 async def _poll(session: ClientSession, tg: Any) -> None:
     """One long-poll loop. Several run at once so an item is never kept waiting."""

@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 from harness.traffic import channel, idempotency
+from harness.world import client as world_client
 
 HARNESS_NAME = "trp2-week-2-harness"
 HARNESS_VERSION = "0.1.0"
@@ -103,6 +104,18 @@ HANDLERS = {
     "order_status": order_status,
     "deliver": deliver,
 }
+
+
+async def after_reply(tool: str, args: dict[str, Any], output: dict[str, Any] | None) -> None:
+    """Background work started once a call has been answered (submit_order's 10 s budget)."""
+    if tool == "submit_order" and output and output.get("accepted"):
+        order_id = args["order_id"]
+
+        async def run() -> dict[str, Any]:
+            tools = await world_client.discover(order_id)
+            return {"tools": len(tools) if tools is not None else None}
+
+        await idempotency.once("discover", order_id, run)
 
 
 async def handle(tool: str, args: dict[str, Any], run_id: str | None = None) -> dict[str, Any]:
