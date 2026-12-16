@@ -178,7 +178,7 @@ async def _answer(
     _log(f"{kind} {label} {message_id}: {outcome} -> {status}")
 
     if kind == "call" and "output" in reply:
-        pending = _run_after(tools.after_reply, tool, item.get("args") or {}, reply["output"])
+        pending = _run_after(tools.after_reply, tool, item.get("args") or {}, reply["output"], item.get("run_id"))
         if pending is not None:
             await pending
     elif kind == "webhook" and first_webhook:

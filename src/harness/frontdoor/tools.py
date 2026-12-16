@@ -22,6 +22,11 @@ class ToolError(Exception):
         self.message = message
 
 
+def order_key(run_id: str | None, order_id: str) -> str:
+    """Orders are per run: every Halden run sends the same order_id (halden-order-1)."""
+    return f"{run_id}/{order_id}" if run_id else order_id
+
+
 def _require(args: dict[str, Any], *names: str) -> None:
     missing = [n for n in names if not args.get(n)]
     if missing:
@@ -40,25 +45,30 @@ async def describe(args: dict[str, Any], run_id: str | None) -> dict[str, Any]:
 async def submit_order(args: dict[str, Any], run_id: str | None) -> dict[str, Any]:
     """Accept an order within 10 s; the work happens in the background.
 
-    The same order_id twice is one order: the repeat gets the first answer.
+    The same order_id twice in one run is one order: the repeat gets the first answer.
+    The same order_id in a new run is a new order.
     """
     _require(args, "order_id")
     order_id = args["order_id"]
+    run = args.get("run_id") or run_id
+    key = order_key(run, order_id)
     kind = args.get("kind") or "new_product"
     if kind not in ("new_product", "change"):
         raise ToolError("invalid_request", f"unknown order kind {kind!r}")
     if kind == "change":
         _require(args, "product_id")
-    product_id = args.get("product_id") or order_id
+    # A new product gets an id of its own per run, so runs never share a live version.
+    product_id = args.get("product_id") or (f"{order_id}--{run}" if run else order_id)
 
     async def accept() -> dict[str, Any]:
         store = idempotency.store()
         store.put(
             "orders",
-            order_id,
+            key,
             {
+                "key": key,
                 "order_id": order_id,
-                "run_id": args.get("run_id") or run_id,
+                "run_id": run,
                 "kind": kind,
                 "product_id": product_id,
                 "client_name": args.get("client_name"),
@@ -70,20 +80,24 @@ async def submit_order(args: dict[str, Any], run_id: str | None) -> dict[str, An
             },
         )
         # world holds the factory and app tokens: kept apart, never logged.
-        store.put("worlds", order_id, args.get("world") or {})
+        store.put("worlds", key, args.get("world") or {})
         return {
             "accepted": True,
             "product_id": product_id,
             "message": f"{kind} order {order_id} accepted.",
         }
 
-    return await idempotency.once("submit_order", order_id, accept)
+    return await idempotency.once("submit_order", key, accept)
 
 
 async def order_status(args: dict[str, Any], run_id: str | None) -> dict[str, Any]:
     """Where an order stands. Must answer within 5 s."""
     _require(args, "order_id")
-    order = idempotency.store().get("orders", args["order_id"])
+    store = idempotency.store()
+    order = store.get("orders", order_key(run_id, args["order_id"]))
+    if order is None and not run_id:  # no run named: the latest order with this id
+        same = [o for _, o in store.items("orders") if o.get("order_id") == args["order_id"]]
+        order = max(same, key=lambda o: o.get("received_at") or "", default=None)
     if order is None:
         raise ToolError("unknown_order", f"no order {args['order_id']!r}")
     result: dict[str, Any] = {"state": order["state"]}
@@ -107,10 +121,12 @@ HANDLERS = {
 }
 
 
-async def after_reply(tool: str, args: dict[str, Any], output: dict[str, Any] | None) -> None:
+async def after_reply(
+    tool: str, args: dict[str, Any], output: dict[str, Any] | None, run_id: str | None = None
+) -> None:
     """Background work started once a call has been answered (submit_order's 10 s budget)."""
     if tool == "submit_order" and output and output.get("accepted"):
-        order_id = args["order_id"]
+        order_id = order_key(args.get("run_id") or run_id, args["order_id"])
 
         async def run() -> dict[str, Any]:
             tools = await world_client.discover(order_id)

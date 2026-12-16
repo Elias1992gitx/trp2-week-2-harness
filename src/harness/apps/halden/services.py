@@ -130,7 +130,15 @@ class Services:
                 msg = " ".join(c.text for c in result.content if getattr(c, "text", None))
             raise ServiceError(tool, str(code), str(msg))
         if isinstance(data, dict) and "data" in data and data.get("ok") is True:
-            return data["data"]
+            data = data["data"]
+        if isinstance(data, dict) and "status" in data and "response" in data:
+            response = data.get("response")
+            if data.get("status") == "error":
+                err = response.get("error") if isinstance(response, dict) else response
+                code = (err.get("code") if isinstance(err, dict) else err) or "error"
+                msg = (err.get("message") if isinstance(err, dict) else "") or ""
+                raise ServiceError(tool, str(code), str(msg))
+            return response
         return data
 
 
@@ -175,7 +183,15 @@ def to_order(data: Any) -> Order | None:
         return None
     d = data.get("order") if isinstance(data.get("order"), dict) else data
     lines = []
+    shipping_fee, shipping_line = 0, None
     for i, raw in enumerate(_pick(d, "lines", "items", "line_items", default=[]) or []):
+        if not isinstance(raw, dict):
+            continue
+        lid = str(_pick(raw, "line_id", "id", "sku", default=f"line-{i}"))
+        if lid.upper() == "SHIP" or str(raw.get("sku") or "").upper() == "SHIP":
+            shipping_line = lid
+            shipping_fee = _remaining(raw)
+            continue
         parts = [
             KitPart(str(_pick(p, "name", "part", "title", "sku", default="")).lower(),
                     cents(_pick(p, "list_price", "list_price_minor", "price", default=0)))
@@ -187,29 +203,44 @@ def to_order(data: Any) -> Order | None:
                 line_id=str(_pick(raw, "line_id", "id", "sku", default=f"line-{i}")),
                 name=str(_pick(raw, "name", "title", "product", "description", "sku", default="")),
                 price_paid=cents(_pick(raw, "price_paid", "paid", "amount_paid", "price", "amount")),
-                refunded=cents(_pick(raw, "refunded", "amount_refunded", "already_refunded", "refunded_amount")),
+                refunded=cents(_pick(raw, "price_paid", "paid", "amount_paid", "price", "amount")) - _remaining(raw),
                 final_sale=bool(_pick(raw, "final_sale", "is_final_sale", default=False)),
                 kit_parts=parts,
             )
         )
     customer = d.get("customer") if isinstance(d.get("customer"), dict) else {}
+    customer_id = d.get("customer") if isinstance(d.get("customer"), str) else (
+        customer.get("id") or customer.get("customer_id") or d.get("customer_id"))
     return Order(
         order_id=str(_pick(d, "order_id", "id", default="")),
         email=_pick(d, "customer_email", "email", default=None) or customer.get("email"),
         delivered=_date(_pick(d, "delivered_at", "delivery_date", "delivered", "delivered_on")),
         lines=lines,
         gift=bool(_pick(d, "gift", "is_gift", default=False)),
-        shipping_fee=cents(_pick(d, "shipping_fee", "shipping", "shipping_paid")),
-        open_dispute=bool(_pick(d, "open_dispute", "dispute_open", "has_open_dispute", "dispute", default=False)),
+        shipping_fee=shipping_fee or cents(_pick(d, "shipping_fee", "shipping", "shipping_paid")),
+        open_dispute=bool(_pick(d, "dispute_open", "open_dispute", "has_open_dispute", "dispute", default=False)),
+        customer_id=str(customer_id) if customer_id else None,
+        shipping_line_id=shipping_line,
     )
+
+
+def _remaining(raw: dict[str, Any]) -> int:
+    """What is still refundable on a line: remaining if given, else paid - refunded - credited (R6)."""
+    if raw.get("remaining") is not None:
+        return cents(raw["remaining"])
+    paid = cents(_pick(raw, "price_paid", "paid", "amount_paid", "price", "amount"))
+    done = cents(_pick(raw, "refunded", "amount_refunded", "already_refunded", "refunded_amount"))
+    return max(0, paid - done - cents(raw.get("credited")))
 
 
 def to_ticket(data: Any) -> dict[str, Any]:
     d = data.get("ticket") if isinstance(data, dict) and isinstance(data.get("ticket"), dict) else (data or {})
     customer = d.get("customer") if isinstance(d.get("customer"), dict) else {}
+    if isinstance(d.get("customer"), str):
+        customer = {"id": d["customer"]}
     return {
         "ticket_id": str(_pick(d, "ticket_id", "id", default="")),
-        "order_id": _pick(d, "order_id", "order", default="") or "",
+        "order_id": str(_pick(d, "order_id", "order", default="") or ""),
         "email": _pick(d, "email", "customer_email", "from", default=None) or customer.get("email"),
         "customer_id": _pick(d, "customer_id", default=None) or customer.get("id") or customer.get("customer_id"),
         "name": customer.get("name") or _pick(d, "customer_name", "name", default=None),

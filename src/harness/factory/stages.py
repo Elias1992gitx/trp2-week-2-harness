@@ -142,6 +142,9 @@ async def discover(order_id: str) -> None:
     """Read the brief and ask the client's people; save both. Never raises."""
     order = idempotency.store().get("orders", order_id) or {}
     run = _safe(order.get("run_id") or order_id)
+    if Path(f"conversations/{run}.md").exists():  # resumed after a restart: already asked
+        _log(f"order {order_id}: discovery already saved for this run")
+        return
     try:
         view = await _world_call(order_id, "view", {})
         if view is None:
@@ -185,6 +188,13 @@ def _answer_text(out: Any) -> str:
     return str(out)
 
 
+def waiting_at_gate(order_id: str) -> list[str]:
+    """Store keys of orders with this order_id (or key) waiting at the gate."""
+    return [k for k, o in idempotency.store().items("orders")
+            if o.get("stage") == "gate" and o.get("state") == "testing"
+            and order_id in (k, o.get("order_id"))]
+
+
 def gate_file(order_id: str) -> Path:
     return Path(config.WORKDIR) / f"release-{_safe(order_id)}"
 
@@ -217,7 +227,8 @@ async def build(order_id: str) -> None:
             _update_order(order_id, state="deploying", stage="deploy",
                           note=f"Starting {product['version']} beside {current['version']}.")
             _go_live(product)
-            await _world_call(order_id, "report_change_live", {"order_id": order_id, "version": product["version"]})
+            await _world_call(order_id, "report_change_live",
+                              {"order_id": order.get("order_id") or order_id, "version": product["version"]})
         else:
             halden = is_halden(order)
             product = {"product_id": product_id, "version": FIRST_VERSION,
@@ -233,7 +244,8 @@ async def build(order_id: str) -> None:
             notes = ("Halden Trail refund desk: returns policy R1-R12 in code, served through the Sim Hours relay."
                      if halden else "Stub release served through the Sim Hours relay.")
             release = {"product_id": product_id, "version": FIRST_VERSION, "notes": notes}
-            await _world_call(order_id, "mark_build_complete", {"order_id": order_id, "release": release})
+            await _world_call(order_id, "mark_build_complete",
+                              {"order_id": order.get("order_id") or order_id, "release": release})
         version = product["version"]
         _update_order(order_id, state="live", stage="live", note=f"Version {version} is live.",
                       release={"version": version, "product_id": product_id})

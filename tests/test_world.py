@@ -111,7 +111,7 @@ async def test_unreachable_world_does_not_raise(monkeypatch):
     args = order_args()
     out = await tools.handle("submit_order", args)
     await tools.after_reply("submit_order", args, out)
-    order = idempotency.store().get("orders", "o-1")
+    order = idempotency.store().get("orders", "run/1/o-1")
     assert order["state"] == "failed"
     assert "Build failed" in order["note"]
 

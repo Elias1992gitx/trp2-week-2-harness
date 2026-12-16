@@ -40,7 +40,8 @@ async def deliver(args: dict[str, Any], run_id: str | None = None) -> dict[str, 
         _log_delivery(run_id, args, result)
         return result
 
-    return await idempotency.once("deliver", request_id, serve)
+    # request ids are per run: a new run may reuse one
+    return await idempotency.once("deliver", f"{run_id}/{request_id}" if run_id else request_id, serve)
 
 
 def _log_delivery(run_id: str | None, args: dict[str, Any], result: dict[str, Any]) -> None:

@@ -59,6 +59,9 @@ async def place(args):
     return out
 
 
+PID = "o-1--run-1"  # the product id submit_order gives a new product in run-1
+
+
 async def test_new_product_goes_live_and_marks_build_complete(world):
     await place(order("o-1"))
     status = await tools.handle("order_status", {"order_id": "o-1"})
@@ -74,7 +77,7 @@ async def test_new_product_goes_live_and_marks_build_complete(world):
 async def test_deliver_after_build_is_handled_by_live_version(world):
     await place(order("o-1"))
     out = await tools.handle(
-        "deliver", {"product_id": "o-1", "request_id": "r-1", "kind": "ticket.created", "payload": {}}
+        "deliver", {"product_id": PID, "request_id": "r-1", "kind": "ticket.created", "payload": {}}
     )
     assert out["status"] == "handled"
     assert out["served_by_version"] == "1.0.0"
@@ -82,19 +85,19 @@ async def test_deliver_after_build_is_handled_by_live_version(world):
 
 async def test_change_order_switches_version_and_reports_live(world):
     await place(order("o-1"))
-    await place(order("c-1", kind="change", product_id="o-1"))
+    await place(order("c-1", kind="change", product_id=PID))
     status = await tools.handle("order_status", {"order_id": "c-1"})
     assert status["state"] == "live"
     assert status["release"]["version"] == "1.1.0"
     assert world.calls[-1] == ("report_change_live", {"order_id": "c-1", "version": "1.1.0"})
-    out = await tools.handle("deliver", {"product_id": "o-1", "request_id": "r-2", "payload": {}})
+    out = await tools.handle("deliver", {"product_id": PID, "request_id": "r-2", "payload": {}})
     assert out["served_by_version"] == "1.1.0"
 
 
 async def test_live_version_survives_restart(world):
     await place(order("o-1"))
     registry.reset()  # as after a worker restart
-    out = await tools.handle("deliver", {"product_id": "o-1", "request_id": "r-3", "payload": {}})
+    out = await tools.handle("deliver", {"product_id": PID, "request_id": "r-3", "payload": {}})
     assert out["served_by_version"] == "1.0.0"
 
 

@@ -26,10 +26,14 @@ def run() -> None:
         if len(args.command) == 2 and args.command[0] == "release":
             from harness.factory import stages
 
-            path = stages.gate_file(args.command[1])
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("released\n")
-            print(f"release gate opened for {args.command[1]}")
+            keys = stages.waiting_at_gate(args.command[1])
+            if not keys:
+                raise SystemExit(f"no order {args.command[1]} is waiting at the release gate")
+            for key in keys:
+                path = stages.gate_file(key)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("released\n")
+                print(f"release gate opened for {key}")
             return
         raise SystemExit("usage: harness [--list-tools] | harness release <order_id>")
 

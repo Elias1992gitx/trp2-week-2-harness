@@ -73,6 +73,8 @@ class Order:
     gift: bool = False
     shipping_fee: int = 0
     open_dispute: bool = False
+    customer_id: str | None = None
+    shipping_line_id: str | None = None  # the SHIP line, refunded on its own
 
 
 @dataclass

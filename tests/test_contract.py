@@ -40,7 +40,15 @@ def delivery(request_id="req_1", product_id="ord_1"):
 async def test_submit_order_accepts_with_product_id():
     out = await tools.handle("submit_order", ORDER)
     assert out["accepted"] is True
-    assert out["product_id"] == "ord_1"
+    assert out["product_id"].startswith("ord_1--")  # one product per run
+
+
+async def test_same_order_id_in_a_new_run_is_a_new_order():
+    first = await tools.handle("submit_order", ORDER)
+    second = await tools.handle("submit_order", {**ORDER, "run_id": "run-2"})
+    assert first["product_id"] != second["product_id"]
+    assert await tools.handle("order_status", {"order_id": "ord_1"}, "run-2") == {
+        "state": "queued", "note": "Order received; build pipeline not started yet."}
 
 
 async def test_same_order_id_twice_is_one_order():

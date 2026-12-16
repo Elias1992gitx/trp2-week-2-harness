@@ -34,6 +34,9 @@ class Store:
         rows = self.db.execute("SELECT key, value FROM kv WHERE ns = ?", (ns,)).fetchall()
         return [(k, json.loads(v)) for k, v in rows]
 
+    def delete(self, ns: str, key: str) -> None:
+        self.db.execute("DELETE FROM kv WHERE ns = ? AND key = ?", (ns, key))
+
     def put(self, ns: str, key: str, value: Any) -> None:
         self.db.execute(
             "INSERT OR REPLACE INTO kv (ns, key, value) VALUES (?, ?, ?)", (ns, key, json.dumps(value))
