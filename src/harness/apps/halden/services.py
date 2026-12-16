@@ -184,7 +184,11 @@ def to_order(data: Any) -> Order | None:
     d = data.get("order") if isinstance(data.get("order"), dict) else data
     lines = []
     shipping_fee, shipping_line = 0, None
-    for i, raw in enumerate(_pick(d, "lines", "items", "line_items", default=[]) or []):
+    raw_lines = _pick(d, "lines", "items", "line_items", default=[]) or []
+    if isinstance(raw_lines, dict):  # keyed by line id
+        raw_lines = [dict(v, line_id=v.get("line_id") or k) if isinstance(v, dict) else v
+                     for k, v in raw_lines.items()]
+    for i, raw in enumerate(raw_lines):
         if not isinstance(raw, dict):
             continue
         lid = str(_pick(raw, "line_id", "id", "sku", default=f"line-{i}"))
@@ -192,10 +196,13 @@ def to_order(data: Any) -> Order | None:
             shipping_line = lid
             shipping_fee = _remaining(raw)
             continue
+        parts_raw = _pick(raw, "kit_parts", "parts", "kit", default=[]) or []
+        if isinstance(parts_raw, dict):
+            parts_raw = [dict(v, name=v.get("name") or k) for k, v in parts_raw.items() if isinstance(v, dict)]
         parts = [
             KitPart(str(_pick(p, "name", "part", "title", "sku", default="")).lower(),
                     cents(_pick(p, "list_price", "list_price_minor", "price", default=0)))
-            for p in (_pick(raw, "kit_parts", "parts", "kit", default=[]) or [])
+            for p in parts_raw
             if isinstance(p, dict)
         ]
         lines.append(

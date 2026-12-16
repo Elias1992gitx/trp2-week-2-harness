@@ -369,8 +369,8 @@ class HaldenApp:
 
     async def _reply(self, ticket_id: str, text: str) -> None:
         body = f"Hello,\n\n{text}\n\n{SIGNATURE}"
-        await self.services.call("reply", ticket_id=ticket_id, text=body, body=body,
-                                 idempotency_key=f"reply:{ticket_id}")
+        key = f"reply:{ticket_id}:{hashlib.sha256(body.encode()).hexdigest()[:10]}"
+        await self.services.call("reply", ticket_id=ticket_id, text=body, body=body, idempotency_key=key)
 
     async def _note(self, ticket_id: str, text: str) -> None:
         if not self.services.has("note"):

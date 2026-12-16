@@ -15,8 +15,8 @@ _NEG = re.compile(r"(?:\bnot|\bnever|n't|\bno|\bwithout|\bnobody|\bno one|\bnoth
 
 INJURY = r"\b(burn(?:ed|t|s)?|injur\w*|hurt|bleed\w*|cut my|hospital|emergency room|\ber\b|caught fire|on fire|flared? up|explod\w*|smoke|electric shock|shocked|allergic|rash|safety (?:issue|hazard|incident))"
 LEGAL = r"\b(lawyer|attorney|solicitor|sue\b|suing|lawsuit|legal action|small claims|court|chargeback threat|report you to|consumer protection|better business bureau|bbb)\b"
-DEFECT = r"\b(defect\w*|faulty|broke|broken|stopped working|doesn't work|does not work|won't (?:turn on|work|light|inflate|close|zip)|not working|malfunction\w*|leak\w*|ripped|torn|tear(?:ing)? (?:at|along|in)|split|seam (?:came|split|failed)|came apart|fell apart|delaminat\w*|crack\w* after|zip(?:per)? (?:broke|failed|split))"
-DAMAGED_ON_ARRIVAL = r"\b(arrived (?:\w+ ){0,2}(?:cracked|broken|damaged|dented|torn|smashed|crushed|in pieces)|damaged (?:in|during) (?:shipping|transit|delivery)|(?:cracked|broken|damaged|dented|smashed) (?:on|when it|upon) (?:arrival|arrived|delivery)|box was crushed)"
+DEFECT = r"\b(defect\w*|faulty|broke|broken|cracked|shattered|dented|smashed|stopped working|doesn't work|does not work|won't (?:turn on|work|light|inflate|close|zip)|not working|malfunction\w*|leak\w*|ripped|torn|tear(?:ing)? (?:at|along|in)|split|seam (?:came|split|failed)|came apart|fell apart|delaminat\w*|crack\w* after|zip(?:per)? (?:broke|failed|split))"
+DAMAGED_ON_ARRIVAL = r"\b((?:arrived|came|showed up|delivered|received it|got it)\b(?:\W+\w+){0,6}?\W+(?:cracked|broken|damaged|dented|torn|smashed|crushed|shattered|in pieces|scratched|bent|ripped|leaking)|damaged (?:in|during) (?:shipping|transit|delivery)|(?:cracked|broken|damaged|dented|smashed) (?:on|when it|upon) (?:arrival|arrived|delivery)|box was crushed)"
 WRONG_ITEM = r"\b(wrong (?:item|product|colou?r|size sent|model|one)|not what i ordered|sent me (?:the )?(?:a )?wrong|received (?:the |a )?wrong|instead of (?:the|my) )"
 USED = r"\b(used|worn|wore|wearing|washed|took it (?:camping|out)|after (?:a|one|two|three|several) (?:trip|hike|use)s?)\b"
 UNUSED = r"\b(unused|unworn|never (?:been )?(?:used|worn|opened)|not (?:been )?(?:used|worn)|tags? (?:still )?on|still (?:in|has) (?:the )?(?:box|packaging|tags)|unopened|brand new|original (?:condition|packaging))"
@@ -49,6 +49,19 @@ def _mentions(name: str, text: str) -> bool:
     return re.search(rf"\b{re.escape(noun.rstrip('s'))}s?\b", text) is not None
 
 
+def _kept(name: str, text: str) -> bool:
+    """'Keeping the pot' / 'I'll keep the pot': a part named only as kept is not returned."""
+    words = _words(name)
+    if not words:
+        return False
+    noun = re.escape(words[-1].rstrip("s"))
+    mentions = list(re.finditer(rf"\b{noun}s?\b", text))
+    kept = [m for m in mentions
+            if re.search(r"(keep|keeping|kept|hold on to|holding on to|not (?:returning|sending)|staying with)\W+(?:\w+\W+){0,3}$",
+                         text[max(0, m.start() - 40):m.start()])]
+    return bool(mentions) and len(kept) == len(mentions)
+
+
 def read(text: str, order: Order | None = None) -> Reading:
     t = " ".join((text or "").lower().split())
     t = t.replace("’", "'")
@@ -66,7 +79,7 @@ def read(text: str, order: Order | None = None) -> Reading:
         for line in order.lines:
             if _mentions(line.name, t):
                 r.line_ids.append(line.line_id)
-            parts = [p.name for p in line.kit_parts if _mentions(p.name, t)]
+            parts = [p.name for p in line.kit_parts if _mentions(p.name, t) and not _kept(p.name, t)]
             if parts:
                 if line.line_id not in r.line_ids:
                     r.line_ids.append(line.line_id)

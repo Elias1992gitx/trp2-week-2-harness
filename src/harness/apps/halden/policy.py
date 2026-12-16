@@ -222,6 +222,8 @@ def _combine(
 ) -> Decision:
     """One decision per ticket. The label fee is taken once per return (R5)."""
     kinds = {a.kind for a in actions}
+    if not kinds:  # nothing on the order to return: a person looks at it
+        return Decision("handoff", ["R11"], reason="no returnable lines on the order", days=days)
     rules = _rules(*[r for a in actions for r in a.rules])
     if kinds == {"decline"}:
         return Decision("decline", rules, actions=actions, days=days)

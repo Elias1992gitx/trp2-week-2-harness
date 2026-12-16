@@ -56,3 +56,16 @@ def test_negated_injury_not_flagged():
 
 def test_legal_threat():
     assert read("If this isn't fixed I will contact my lawyer.", one("Tent", 20000)).legal
+
+
+def test_arrived_with_the_lens_cracked_is_damaged_on_arrival():
+    r = read("My headlamp (order HO-104) arrived with the lens cracked.", one("Headlamp", 4500))
+    assert r.damaged_on_arrival and r.shop_error
+
+
+def test_kept_kit_part_is_not_returned():
+    kit = Line("L1", "Cook kit", 12000, kit_parts=[KitPart("pot", 8000), KitPart("pan", 6000)])
+    o = Order("HO-109", None, dt.date(2026, 12, 2), [kit])
+    r = read("i'm sending back the pan from the cook kit (ho-109), never used. keeping the pot.", o)
+    assert r.kit_parts == {"L1": ["pan"]}
+    assert decide(o, r, NOW).amount == 4343
