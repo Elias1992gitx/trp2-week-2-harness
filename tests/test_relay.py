@@ -136,3 +136,24 @@ async def test_failed_reply_is_retried_once():
 async def test_a_broken_item_never_raises():
     fake = FakeRelay()
     await relay._handle_item(fake, {"kind": "call"})  # no message_id: must not crash the loop
+
+
+async def test_one_failed_poll_does_not_drop_the_connection():
+    class FlakyPolls(FakeRelay):
+        async def call_tool(self, name, args, **kwargs):
+            self.calls.append((name, args))
+            polls = self.names().count("endpoint_inbox_next")
+            if name == "endpoint_inbox_next" and polls == 1:
+                raise RuntimeError("timed out")
+            if name == "endpoint_inbox_next" and polls == 2:
+                item = {"message_id": "p1", "kind": "health", "tool": "describe"}
+                return SimpleNamespace(is_error=False, structured_content={"item": item}, content=[])
+            if name == "endpoint_inbox_next":
+                await anyio.sleep(10)
+            return SimpleNamespace(is_error=False, structured_content={"status": "accepted"}, content=[])
+
+    fake = FlakyPolls()
+    with anyio.move_on_after(2.5):
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(relay._poll, fake, tg)
+    assert "endpoint_reply" in fake.names()  # the poller survived the failure and kept serving

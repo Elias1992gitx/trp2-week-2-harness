@@ -17,6 +17,8 @@ from harness.traffic import idempotency
 
 # Long polls waiting at once (the relay allows at most 4).
 POLLERS = 3
+# Consecutive failed polls (in one poller) before the whole connection is rebuilt.
+POLL_FAILURES_BEFORE_RECONNECT = 5
 # Tools answered at once, with no ack round trip first.
 FAST_TOOLS = {"describe", "order_status"}
 
@@ -150,10 +152,22 @@ async def _answer(
 
 async def _poll(session: ClientSession, tg: Any) -> None:
     """One long-poll loop. Several run at once so an item is never kept waiting."""
+    failures = 0
     while True:
-        result = await session.call_tool(
-            "endpoint_inbox_next", {"wait_s": 20}, read_timeout_seconds=40
-        )
+        try:
+            result = await session.call_tool(
+                "endpoint_inbox_next", {"wait_s": 20}, read_timeout_seconds=40
+            )
+            failures = 0
+        except Exception as e:
+            # One slow poll must not drop the connection: that would cancel
+            # deliveries in flight. Reconnect only after repeated failures.
+            failures += 1
+            if failures >= POLL_FAILURES_BEFORE_RECONNECT:
+                raise
+            _log(f"poll failed ({_describe_error(e)}); retrying")
+            await anyio.sleep(1)
+            continue
         data = _result_json(result)
         item = data.get("item") if isinstance(data, dict) and "item" in data else data
         if item:
