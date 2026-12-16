@@ -24,7 +24,7 @@ def order_args(order_id="o-1", mcp_url="https://world.example/mcp"):
         "order_id": order_id,
         "run_id": "run/1",
         "kind": "new_product",
-        "client_name": "Halden Trail",
+        "client_name": "Test shop",
         "request_text": "Build a returns desk.",
         "virtual_now": "2026-12-13T18:00:00-05:00",
         "world": {"mcp_url": mcp_url, "factory_token": TOKEN, "app_token": "secret-app-token"},

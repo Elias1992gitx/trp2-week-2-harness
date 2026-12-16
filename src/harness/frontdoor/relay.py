@@ -12,6 +12,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
 from harness import config
+from harness.factory import stages
 from harness.frontdoor import tools
 from harness.traffic import idempotency
 
@@ -23,6 +24,24 @@ POLL_WAIT_S = 20
 POLL_FAILURES_BEFORE_RECONNECT = 5
 # Tools answered at once, with no ack round trip first.
 FAST_TOOLS = {"describe", "order_status"}
+
+# Work that must outlive one relay connection (builds, approvals): set by serve().
+_background: Any = None
+
+
+def _run_after(fn: Any, *args: Any) -> Any:
+    """Start fn in the background task group if serving, else run it inline (tests)."""
+    if _background is not None:
+        _background.start_soon(_guarded, fn, *args)
+        return None
+    return _guarded(fn, *args)
+
+
+async def _guarded(fn: Any, *args: Any) -> None:
+    try:
+        await fn(*args)
+    except Exception as e:
+        _log(f"background {getattr(fn, '__name__', 'task')} failed: {_describe_error(e)}")
 
 
 @contextlib.asynccontextmanager
@@ -111,6 +130,8 @@ async def _webhook(item: dict[str, Any]) -> dict[str, Any]:
     """Record a webhook once per webhook_id; a repeat gets the same {} and changes nothing."""
     webhook_id = item.get("webhook_id") or item["message_id"]
 
+    seen = idempotency.store().get("webhook_reply", webhook_id) is not None
+
     async def record() -> dict[str, Any]:
         idempotency.store().put(
             "webhooks",
@@ -119,7 +140,9 @@ async def _webhook(item: dict[str, Any]) -> dict[str, Any]:
         )
         return {}
 
-    return await idempotency.once("webhook_reply", webhook_id, record)
+    out = dict(await idempotency.once("webhook_reply", webhook_id, record))
+    out["first"] = not seen
+    return out
 
 
 async def _answer(
@@ -131,11 +154,14 @@ async def _answer(
     message_id: str,
 ) -> None:
     reply: dict[str, Any] = {"message_id": message_id}
+    first_webhook = False
     try:
         if kind in ("call", "health"):
             reply["output"] = await tools.handle(tool, item.get("args") or {}, item.get("run_id"))
         elif kind == "webhook":
-            reply["output"] = await _webhook(item)
+            out = await _webhook(item)
+            first_webhook = out.pop("first", False)
+            reply["output"] = out
         elif kind == "probe":
             reply["output"] = {"status": 200, "body": {}}
         else:
@@ -152,7 +178,13 @@ async def _answer(
     _log(f"{kind} {label} {message_id}: {outcome} -> {status}")
 
     if kind == "call" and "output" in reply:
-        await tools.after_reply(tool, item.get("args") or {}, reply["output"])
+        pending = _run_after(tools.after_reply, tool, item.get("args") or {}, reply["output"])
+        if pending is not None:
+            await pending
+    elif kind == "webhook" and first_webhook:
+        pending = _run_after(stages.on_webhook, item)
+        if pending is not None:
+            await pending
 
 
 async def _poll(session: ClientSession, tg: Any) -> None:
@@ -187,6 +219,16 @@ async def _poll(session: ClientSession, tg: Any) -> None:
 
 async def serve() -> None:
     """Poll the relay inbox forever; reconnect after any connection failure."""
+    global _background
+    async with anyio.create_task_group() as background:
+        _background = background
+        for order_id in stages.unfinished_orders():
+            _log(f"resuming order {order_id} after a restart")
+            background.start_soon(_guarded, tools.resume_order, order_id)
+        await _serve_forever()
+
+
+async def _serve_forever() -> None:
     backoff = 1
     while True:
         try:

@@ -125,6 +125,16 @@ async def after_reply(tool: str, args: dict[str, Any], output: dict[str, Any] | 
         await idempotency.once("build", order_id, build)
 
 
+async def resume_order(order_id: str) -> None:
+    """Restart an order's build after the worker restarted mid-build."""
+
+    async def build() -> dict[str, Any]:
+        await stages.build(order_id)
+        return {}
+
+    await idempotency.once("build", order_id, build)
+
+
 async def handle(tool: str, args: dict[str, Any], run_id: str | None = None) -> dict[str, Any]:
     handler = HANDLERS.get(tool)
     if handler is None:

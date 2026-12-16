@@ -15,7 +15,23 @@ def run() -> None:
         action="store_true",
         help="print the Sim Hours relay tools and their schemas, then exit",
     )
+    parser.add_argument(
+        "command",
+        nargs="*",
+        help="`release <order_id>`: open the release gate for an order waiting in testing",
+    )
     args = parser.parse_args()
+
+    if args.command:
+        if len(args.command) == 2 and args.command[0] == "release":
+            from harness.factory import stages
+
+            path = stages.gate_file(args.command[1])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("released\n")
+            print(f"release gate opened for {args.command[1]}")
+            return
+        raise SystemExit("usage: harness [--list-tools] | harness release <order_id>")
 
     if not config.SIMHOURS_RELAY_KEY:
         raise SystemExit(

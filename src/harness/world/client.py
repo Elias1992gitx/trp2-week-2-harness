@@ -79,6 +79,9 @@ async def discover(order_id: str) -> list[dict[str, Any]] | None:
     if not url.startswith("http") or not token:
         _log(f"order {order_id}: no reachable world; tool discovery skipped")
         return None
+    known = DOCS_DIR / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', order.get('run_id') or order_id)[:80] or 'unknown'}.json"
+    if known.exists():  # same run (a change order): the tools are already listed
+        return json.loads(known.read_text())
     try:
         async with connect(url, token) as session:
             listed = (await session.list_tools()).tools

@@ -30,6 +30,10 @@ class Store:
         row = self.db.execute("SELECT value FROM kv WHERE ns = ? AND key = ?", (ns, key)).fetchone()
         return json.loads(row[0]) if row else None
 
+    def items(self, ns: str) -> list[tuple[str, Any]]:
+        rows = self.db.execute("SELECT key, value FROM kv WHERE ns = ?", (ns,)).fetchall()
+        return [(k, json.loads(v)) for k, v in rows]
+
     def put(self, ns: str, key: str, value: Any) -> None:
         self.db.execute(
             "INSERT OR REPLACE INTO kv (ns, key, value) VALUES (?, ?, ?)", (ns, key, json.dumps(value))

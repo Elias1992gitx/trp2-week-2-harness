@@ -13,6 +13,8 @@ def anyio_backend():
 def isolated_state(tmp_path, monkeypatch):
     """Each test gets its own store, registry and deliveries/ folder."""
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("harness.factory.stages.GATE_MAX_S", 3)  # never wait 40 min in a test
+    monkeypatch.setattr("harness.factory.stages.GATE_POLL_S", 0.05)
     idempotency.use_store(idempotency.Store(str(tmp_path / "state.db")))
     registry.reset()
     yield

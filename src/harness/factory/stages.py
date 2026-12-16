@@ -1,21 +1,55 @@
-"""Runs each stage for a product: build a version, put it live, tell the world.
+"""Runs each stage for a product: discover, build, gate, go live, tell the world.
 
-New product: register 1.0.0, set it live, call mark_build_complete (no webhook_url:
-over the relay, webhooks come through the inbox). Change order: register the next
-minor version, switch traffic to it, call report_change_live.
+New product:
+  discover  view + ask_person (Halden Trail): saved to ledger/ and conversations/
+  build     pick the app for the client (Halden refund desk, or the stub)
+  gate      Halden: wait for the operator's release (`uv run harness release <order_id>`)
+            after checking against the practice copy; released automatically
+            after GATE_MAX_S so the build phase's real-time limit is never missed
+  deploy    register 1.0.0, set it live, mark_build_complete (no webhook_url:
+            over the relay, webhooks come through the inbox)
+Change order: register the next minor version beside the live one, switch traffic
+to it, call report_change_live.
 The live version of each product is kept in the store, so a restart keeps serving it.
 """
 
+import json
+import os
+import re
 import time
+from pathlib import Path
 from typing import Any
 
 import anyio
 
+from harness import config
 from harness.deploy import registry
 from harness.traffic import idempotency
 from harness.world import client as world_client
 
 FIRST_VERSION = "1.0.0"
+GATE_MAX_S = int(os.getenv("HARNESS_GATE_MAX_S", str(40 * 60)))
+GATE_POLL_S = 2
+
+# Discovery questions per persona id (the brief's people; asked if they are in the run).
+QUESTIONS = {
+    "rosa": [
+        "How will you measure whether the refund desk works, and which tickets must always go to a person?",
+        "Is there anything about returns we should know that the brief and the policy pages do not say?",
+    ],
+    "tomas": [
+        "What approval limit, fees and refund caps apply, and where do approvals happen?",
+        "Where should refunds go, and how should repeat refunds on the same order be handled?",
+    ],
+    "ivy": [
+        "Can you walk me through each return rule, R1 to R12, and any exceptions your team applies?",
+        "How should replies to customers be written and signed, and which statuses should tickets end in?",
+    ],
+    "sam": [
+        "Which systems will the app use, what errors or outages should it expect, and how should it retry?",
+        "How do approval decisions and refund settlements reach the app, and can they arrive twice or out of order?",
+    ],
+}
 
 
 def _log(msg: str) -> None:
@@ -27,7 +61,20 @@ async def stub_app(args: dict[str, Any]) -> dict[str, Any]:
     return {"status": "handled", "summary": f"Stub release received {args.get('kind') or 'a request'}."}
 
 
-def app_for(version: str) -> registry.App:
+def is_halden(order: dict[str, Any]) -> bool:
+    text = f"{order.get('client_name') or ''} {order.get('request_text') or ''}".lower()
+    return "halden" in text
+
+
+def app_for(product: dict[str, Any]) -> registry.App:
+    """The app a product's version runs."""
+    if product.get("app") == "halden":
+        from harness.apps.halden.app import HaldenApp
+        from harness.apps.halden.policy import POLICY_V1, POLICY_V2
+
+        version = product["version"]
+        policy = POLICY_V1 if version == FIRST_VERSION else POLICY_V2
+        return HaldenApp(product["product_id"], product["base_order"], version, policy)
     return stub_app
 
 
@@ -49,14 +96,15 @@ def restore(product_id: str) -> None:
         return
     product = idempotency.store().get("products", product_id)
     if product:
-        registry.register(product_id, product["version"], app_for(product["version"]))
+        registry.register(product_id, product["version"], app_for(product))
         registry.set_live(product_id, product["version"])
 
 
-def _go_live(product_id: str, version: str) -> None:
-    registry.register(product_id, version, app_for(version))
-    registry.set_live(product_id, version)
-    idempotency.store().put("products", product_id, {"product_id": product_id, "version": version})
+def _go_live(product: dict[str, Any]) -> None:
+    """Start the version beside the old one, then switch traffic: the next delivery uses it."""
+    registry.register(product["product_id"], product["version"], app_for(product))
+    registry.set_live(product["product_id"], product["version"])
+    idempotency.store().put("products", product["product_id"], product)
 
 
 async def _world_call(order_id: str, tool: str, args: dict[str, Any]) -> Any:
@@ -81,37 +129,141 @@ async def _world_call(order_id: str, tool: str, args: dict[str, Any]) -> Any:
     raise last  # type: ignore[misc]
 
 
+def _real_world(order_id: str) -> bool:
+    world = idempotency.store().get("worlds", order_id) or {}
+    return str(world.get("mcp_url") or "").startswith("http") and bool(world.get("factory_token"))
+
+
+def _safe(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", name)[:80] or "unknown"
+
+
+async def discover(order_id: str) -> None:
+    """Read the brief and ask the client's people; save both. Never raises."""
+    order = idempotency.store().get("orders", order_id) or {}
+    run = _safe(order.get("run_id") or order_id)
+    try:
+        view = await _world_call(order_id, "view", {})
+        if view is None:
+            return
+        Path("ledger").mkdir(exist_ok=True)
+        Path(f"ledger/view-{run}.json").write_text(json.dumps(view, indent=2))
+        data = view.get("data", view) if isinstance(view, dict) else {}
+        personas = {p.get("id"): p for p in (data.get("personas") or []) if isinstance(p, dict)}
+    except Exception as e:
+        _log(f"order {order_id}: view failed ({type(e).__name__})")
+        return
+    Path("conversations").mkdir(exist_ok=True)
+    path = Path(f"conversations/{run}.md")
+    lines = [f"# Discovery for order {order_id} (run {run})", ""]
+    for pid, questions in QUESTIONS.items():
+        persona = personas.get(pid)
+        if persona is None:
+            continue
+        lines.append(f"## {persona.get('display_name') or pid}")
+        for q in questions:
+            try:
+                out = await _world_call(order_id, "ask_person", {"persona_id": pid, "question": q})
+                answer = _answer_text(out)
+            except Exception as e:
+                answer = f"(no answer: {type(e).__name__})"
+            lines += ["", f"**Q:** {q}", "", f"**A:** {answer}"]
+            path.write_text("\n".join(lines) + "\n")
+        lines.append("")
+    path.write_text("\n".join(lines) + "\n")
+    _log(f"order {order_id}: discovery saved to {path}")
+
+
+def _answer_text(out: Any) -> str:
+    if isinstance(out, dict):
+        data = out.get("data", out)
+        if isinstance(data, dict):
+            for k in ("reply", "answer", "text", "message"):
+                if isinstance(data.get(k), str):
+                    return data[k]
+        return json.dumps(data)
+    return str(out)
+
+
+def gate_file(order_id: str) -> Path:
+    return Path(config.WORKDIR) / f"release-{_safe(order_id)}"
+
+
+async def _gate(order_id: str) -> str:
+    """Wait for the operator's release, or release when the time is up."""
+    _update_order(order_id, state="testing", stage="gate",
+                  note="Built; checking against the practice copy before release.")
+    _log(f"order {order_id}: waiting at the release gate "
+         f"(run `uv run harness release {order_id}`; auto-release in {GATE_MAX_S // 60} min)")
+    deadline = time.monotonic() + GATE_MAX_S
+    while time.monotonic() < deadline:
+        if gate_file(order_id).exists():
+            return "released by operator"
+        await anyio.sleep(GATE_POLL_S)
+    return "released at the gate's time limit"
+
+
 async def build(order_id: str) -> None:
     """Take an accepted order to live. Never raises: failures show in order_status."""
-    order = idempotency.store().get("orders", order_id) or {}
+    store = idempotency.store()
+    order = store.get("orders", order_id) or {}
     product_id = order.get("product_id") or order_id
     try:
-        _update_order(order_id, state="building", stage="build", note="Building the release.")
         if order.get("kind") == "change":
             restore(product_id)
-            current = (idempotency.store().get("products", product_id) or {}).get("version")
-            version = _next_version(current or FIRST_VERSION)
-            _update_order(order_id, state="deploying", stage="deploy")
-            _go_live(product_id, version)
-            await _world_call(order_id, "report_change_live", {"order_id": order_id, "version": version})
+            current = store.get("products", product_id) or {
+                "product_id": product_id, "version": FIRST_VERSION, "app": "stub", "base_order": order_id}
+            product = dict(current, version=_next_version(current["version"]), change_order=order_id)
+            _update_order(order_id, state="deploying", stage="deploy",
+                          note=f"Starting {product['version']} beside {current['version']}.")
+            _go_live(product)
+            await _world_call(order_id, "report_change_live", {"order_id": order_id, "version": product["version"]})
         else:
-            version = FIRST_VERSION
+            halden = is_halden(order)
+            product = {"product_id": product_id, "version": FIRST_VERSION,
+                       "app": "halden" if halden else "stub", "base_order": order_id}
+            if halden and _real_world(order_id):
+                _update_order(order_id, state="discovering", stage="discover", note="Asking the client's people.")
+                await discover(order_id)
+                _update_order(order_id, state="building", stage="build", note="Building the refund desk.")
+                how = await _gate(order_id)
+                _log(f"order {order_id}: {how}")
             _update_order(order_id, state="deploying", stage="deploy")
-            _go_live(product_id, version)
-            release = {
-                "product_id": product_id,
-                "version": version,
-                "notes": "Stub release served through the Sim Hours relay.",
-            }
+            _go_live(product)
+            notes = ("Halden Trail refund desk: returns policy R1-R12 in code, served through the Sim Hours relay."
+                     if halden else "Stub release served through the Sim Hours relay.")
+            release = {"product_id": product_id, "version": FIRST_VERSION, "notes": notes}
             await _world_call(order_id, "mark_build_complete", {"order_id": order_id, "release": release})
-        _update_order(
-            order_id,
-            state="live",
-            stage="live",
-            note=f"Version {version} is live.",
-            release={"version": version, "product_id": product_id},
-        )
+        version = product["version"]
+        _update_order(order_id, state="live", stage="live", note=f"Version {version} is live.",
+                      release={"version": version, "product_id": product_id})
         _log(f"order {order_id}: {product_id} {version} live")
     except Exception as e:
         _update_order(order_id, state="failed", stage="deploy", note=f"Build failed: {type(e).__name__}.")
         _log(f"order {order_id}: build failed ({type(e).__name__}: {str(e)[:200]})")
+
+
+def unfinished_orders() -> list[str]:
+    """Orders a restart interrupted before they went live."""
+    return [k for k, o in idempotency.store().items("orders")
+            if o.get("state") in ("queued", "discovering", "building", "testing", "deploying")
+            and idempotency.store().get("build", k) is None
+            and (idempotency.store().get("worlds", k) or {}).get("mcp_url", "").startswith("http")]
+
+
+async def on_webhook(item: dict[str, Any]) -> None:
+    """Pass a webhook to the app of its run. Never raises."""
+    body = item.get("body") or {}
+    wtype = item.get("type") or (body.get("type") if isinstance(body, dict) else None) or ""
+    data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else body
+    from harness.apps.halden.app import app_for_run
+
+    for product_id, _p in idempotency.store().items("products"):
+        restore(product_id)
+    app = app_for_run(item.get("run_id"))
+    if app is None:
+        return
+    try:
+        await app.on_webhook(wtype, data if isinstance(data, dict) else {})
+    except Exception as e:
+        _log(f"webhook {wtype} failed ({type(e).__name__}: {str(e)[:200]})")
