@@ -14,6 +14,11 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from harness import config
 from harness.frontdoor import tools
 
+# Long polls waiting at once (the relay allows at most 4).
+POLLERS = 3
+# Tools answered at once, with no ack round trip first.
+FAST_TOOLS = {"describe", "order_status"}
+
 
 @contextlib.asynccontextmanager
 async def connect() -> AsyncIterator[ClientSession]:
@@ -81,11 +86,30 @@ async def _process_item(session: ClientSession, item: dict[str, Any]) -> None:
     kind = item.get("kind")
     tool = item.get("tool") or ("describe" if kind == "health" else "")
     label = tool or item.get("type") or ""
+    async with anyio.create_task_group() as tg:
+        # Ack only stops the item being offered again after 30 s. Relay calls take
+        # 1-4 s from here, so never wait for it: fast answers (health) skip it, the
+        # rest send it alongside the work.
+        if tool not in FAST_TOOLS:
+            tg.start_soon(_ack, session, message_id)
+        await _answer(session, item, kind, tool, label, message_id)
+
+
+async def _ack(session: ClientSession, message_id: str) -> None:
     try:
         await session.call_tool("endpoint_inbox_ack", {"message_id": message_id})
     except Exception as e:  # still answer: an unacked item is only offered again
         _log(f"ack failed for {message_id}: {_describe_error(e)}")
 
+
+async def _answer(
+    session: ClientSession,
+    item: dict[str, Any],
+    kind: Any,
+    tool: str,
+    label: str,
+    message_id: str,
+) -> None:
     reply: dict[str, Any] = {"message_id": message_id}
     try:
         if kind in ("call", "health"):
@@ -108,6 +132,18 @@ async def _process_item(session: ClientSession, item: dict[str, Any]) -> None:
     _log(f"{kind} {label} {message_id}: {outcome} -> {status}")
 
 
+async def _poll(session: ClientSession, tg: Any) -> None:
+    """One long-poll loop. Several run at once so an item is never kept waiting."""
+    while True:
+        result = await session.call_tool(
+            "endpoint_inbox_next", {"wait_s": 20}, read_timeout_seconds=40
+        )
+        data = _result_json(result)
+        item = data.get("item") if isinstance(data, dict) and "item" in data else data
+        if item:
+            tg.start_soon(_handle_item, session, item)
+
+
 async def serve() -> None:
     """Poll the relay inbox forever; reconnect after any connection failure."""
     backoff = 1
@@ -117,14 +153,8 @@ async def serve() -> None:
                 _log("connected to Sim Hours relay; polling inbox")
                 backoff = 1
                 async with anyio.create_task_group() as tg:
-                    while True:
-                        result = await session.call_tool(
-                            "endpoint_inbox_next", {"wait_s": 20}, read_timeout_seconds=40
-                        )
-                        data = _result_json(result)
-                        item = data.get("item") if isinstance(data, dict) and "item" in data else data
-                        if item:
-                            tg.start_soon(_handle_item, session, item)
+                    for _ in range(POLLERS):
+                        tg.start_soon(_poll, session, tg)
         except Exception as e:
             _log(f"relay connection lost ({_describe_error(e)}); retrying in {backoff}s")
             await anyio.sleep(backoff)
