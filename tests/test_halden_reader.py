@@ -69,3 +69,11 @@ def test_kept_kit_part_is_not_returned():
     r = read("i'm sending back the pan from the cook kit (ho-109), never used. keeping the pot.", o)
     assert r.kit_parts == {"L1": ["pan"]}
     assert decide(o, r, NOW).amount == 4343
+
+
+def test_hole_after_short_walk_is_a_defect():
+    o = Order("HO-130", None, dt.date(2026, 12, 12),
+              [Line("L1", "Clearance wool socks", 1800, final_sale=True)])
+    r = read("the clearance wool socks from ho-130 got a hole on the first short walk.", o)
+    assert r.defect
+    assert decide(o, r, NOW).kind != "decline"
