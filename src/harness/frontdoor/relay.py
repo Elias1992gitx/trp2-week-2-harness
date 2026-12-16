@@ -21,7 +21,7 @@ from harness.traffic import idempotency
 POLLERS = 2
 POLL_WAIT_S = 20
 # Consecutive failed polls (in one poller) before the whole connection is rebuilt.
-POLL_FAILURES_BEFORE_RECONNECT = 5
+POLL_FAILURES_BEFORE_RECONNECT = 2
 # Tools answered at once, with no ack round trip first.
 FAST_TOOLS = {"describe", "order_status"}
 
@@ -192,9 +192,11 @@ async def _poll(session: ClientSession, tg: Any) -> None:
     failures = 0
     while True:
         try:
-            result = await session.call_tool(
-                "endpoint_inbox_next", {"wait_s": POLL_WAIT_S}, read_timeout_seconds=40
-            )
+            # A hung poll must not sit for minutes while deliveries expire in the inbox.
+            with anyio.fail_after(POLL_WAIT_S + 15):
+                result = await session.call_tool(
+                    "endpoint_inbox_next", {"wait_s": POLL_WAIT_S}, read_timeout_seconds=40
+                )
             data = _result_json(result)
             failures = 0
         except Exception as e:
