@@ -9,3 +9,6 @@ dist/
 .DS_Store
 logs/
 workspace/
+products/
+checks/*/mutant_*.py
+checks/*/clean.py

@@ -69,6 +69,8 @@ class Services:
         self.schemas = schemas
 
     def tool_for(self, op: str) -> str | None:
+        if op not in OPS:  # a plain tool name (generated apps call tools by name)
+            return op if not self.schemas or op in self.schemas else None
         for name in OPS[op]:
             if not self.schemas or name in self.schemas:
                 return name

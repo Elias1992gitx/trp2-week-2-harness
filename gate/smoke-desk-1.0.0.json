@@ -1,0 +1,118 @@
+{
+  "product_id": "smoke-desk",
+  "version": "1.0.0",
+  "run_id": "smoke",
+  "order_id": "smoke-order",
+  "passed": 20,
+  "total": 22,
+  "failed": [
+    {
+      "name": "approved deferred refund is carried out",
+      "rules": [
+        "S1",
+        "S2"
+      ],
+      "problems": [
+        "called helpdesk_set_status, which this case must not call"
+      ]
+    },
+    {
+      "name": "remaining amount at or below label fee is not refunded",
+      "rules": [
+        "S1",
+        "S3"
+      ],
+      "problems": [
+        "expected a call to helpdesk_note with the right arguments",
+        "expected a call to helpdesk_set_status with the right arguments",
+        "called payments_refund, which this case must not call",
+        "moved more money than allowed"
+      ]
+    }
+  ],
+  "checks_set_aside": [],
+  "money_checks_run_twice": 7,
+  "rules_covered": [
+    "S1",
+    "S2",
+    "S3"
+  ],
+  "rules_in_mold": [
+    "S1",
+    "S2",
+    "S3"
+  ],
+  "planted_bugs": [
+    {
+      "mutation": "line 188: '<=' -> '<'",
+      "caught": true,
+      "failed_checks": [
+        "approved deferred refund is carried out",
+        "remaining amount at or below label fee is not refunded"
+      ]
+    },
+    {
+      "mutation": "line 23: '<' -> '<='",
+      "caught": true,
+      "failed_checks": [
+        "approved deferred refund is carried out",
+        "remaining amount at or below label fee is not refunded"
+      ]
+    },
+    {
+      "mutation": "line 48: '>' -> '>='",
+      "caught": true,
+      "failed_checks": [
+        "approved deferred refund is carried out",
+        "remaining amount at or below label fee is not refunded"
+      ]
+    },
+    {
+      "mutation": "line 25: '100' -> '101'",
+      "caught": true,
+      "failed_checks": [
+        "approved deferred refund is carried out",
+        "remaining amount at or below label fee is not refunded"
+      ]
+    },
+    {
+      "mutation": "line 389: '== \"approved\"' -> '!= \"approved\"'",
+      "caught": true,
+      "failed_checks": [
+        "approved deferred refund is carried out",
+        "rejected approval is handed to person",
+        "duplicate approval webhook refunds once",
+        "settlement before approval decision is safe and idempotent",
+        "remaining amount at or below label fee is not refunded"
+      ]
+    },
+    {
+      "mutation": "line 53: 'not ' -> ''",
+      "caught": true,
+      "failed_checks": [
+        "routine unused item within window",
+        "delivery day thirty is included",
+        "refund amount at approval limit needs no approval",
+        "refund above limit is deferred for approval",
+        "approved deferred refund is carried out"
+      ]
+    },
+    {
+      "mutation": "line 5: '30' -> '31'",
+      "caught": true,
+      "failed_checks": [
+        "delivered thirty one days ago goes to person",
+        "approved deferred refund is carried out",
+        "remaining amount at or below label fee is not refunded"
+      ]
+    }
+  ],
+  "released": true,
+  "release_rule": "best attempt released; a person can hold it with the gate file",
+  "seconds": 182.2,
+  "planted_bugs_recount": {
+    "caught": 3,
+    "total": 7,
+    "note": "Recounted 2026-12-18 after fixing the count: a bug now counts as caught only if a check that passes on the clean code fails. The 7/7 above counted 2 checks that already failed. Surviving: 3 boundary mutants (<= vs <) and a 100->101 change; the examiner prompt now asks for at/inside/outside checks on every number."
+  }
+}
