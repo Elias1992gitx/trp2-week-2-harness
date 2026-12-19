@@ -141,10 +141,11 @@ async def _world_call(order_id: str, tool: str, args: dict[str, Any]) -> Any:
     if not url.startswith("http") or not token:
         return None  # contract check placeholder world: nothing to tell
     last: Exception | None = None
-    for attempt in range(3):  # world tools are repeat-safe
+    for attempt in range(5):  # world tools are repeat-safe
         try:
-            async with world_client.connect(url, token) as session:
-                result = await session.call_tool(tool, args)
+            with anyio.fail_after(120):
+                async with world_client.connect(url, token) as session:
+                    result = await session.call_tool(tool, args)
             data = result.structured_content
             if result.is_error or (isinstance(data, dict) and data.get("ok") is False):
                 text = " ".join(c.text for c in result.content if getattr(c, "text", None))
@@ -153,7 +154,7 @@ async def _world_call(order_id: str, tool: str, args: dict[str, Any]) -> Any:
             return data
         except Exception as e:
             last = e
-            await anyio.sleep(1 + attempt)
+            await anyio.sleep(5 * (attempt + 1))
     raise last  # type: ignore[misc]
 
 
@@ -241,6 +242,18 @@ async def discover_generic(order_id: str) -> dict[str, Any]:
     if bundle_path.exists():
         _log(f"order {order_id}: discovery already done for this run")
         return json.loads(bundle_path.read_text())
+    # The world can be slow to open at the start of a run: keep trying for up to 30 minutes.
+    from harness.world import client as wc
+    for attempt in range(60):
+        if _tools(run):
+            break
+        if attempt:
+            _log(f"order {order_id}: world not answering yet; retrying tool listing in 30 s (attempt {attempt + 1})")
+            await anyio.sleep(30)
+        with anyio.move_on_after(90):
+            await wc.discover(order_id)
+    if not _tools(run):
+        raise RuntimeError("the world never listed its tools")
     view = await _world_call(order_id, "view", {}) or {}
     Path("ledger").mkdir(exist_ok=True)
     Path(f"ledger/view-{run}.json").write_text(json.dumps(view, indent=2))
