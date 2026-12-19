@@ -93,9 +93,18 @@ A released version is a Python module (`products/<product>/releases/<v>/app.py`)
 ## How a change goes live
 
 A change order (`submit_order` with kind `change`) rebuilds the mold with the change text, then builds
-the next minor version, starting fresh from the mold when the live version passed under 80% of its
-gate. A hotfix (`uv run harness hotfix <product> <reason>`) builds the next patch version from the same
-mold with what the shift showed. Either way the new version is registered **beside** the live one and
+the next minor version on top of the live code. It starts fresh from the mold only when the live version
+passed under 80% of its gate and is not a hotfix; a fresh build is given every recorded finding so it
+keeps the live fixes. A hotfix (`uv run harness hotfix <product> <reason>`) builds the next patch
+version from the same mold, on top of the live code when that is already a hotfix. Hotfixes and change
+orders for one product build one at a time (`stages.build_lock`), so a change order waits for a hotfix
+in progress and builds on it.
+
+Each hotfix reason is saved as a finding (`observed:finding:*` in `docs/world-samples/<run>.json`,
+`stages._record_finding`). Later builds of the same run, and the first build of later runs of the same
+order (`_earlier_observations`), are given every finding. A ticket sent again under a new request id
+gets the decision it got the first time (`traffic/channel.py`, `_ticket_key`), unless that decision was
+an error fallback. Either way the new version is registered **beside** the live one and
 then made live (`stages._go_live`): the next delivery goes to it, deliveries already running finish on
 the old one, and traffic never stops. Each version is committed to the product repository with an
 issue and published (`factory/repos.py`: GitHub repo, push, issues). For a change order the harness
