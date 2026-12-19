@@ -203,5 +203,26 @@
       },
       "ticket_id": "LM-4"
     }
+  },
+  "observed:ticket_kinds": {
+    "note": "live, read-only, 15 tickets: ticket.kind is one of exactly these values. 'message' tickets carry free text in the top-level 'text' field (ticket.text is empty for the others).",
+    "response": {
+      "kinds": [
+        "address",
+        "missing-item",
+        "pause",
+        "skip",
+        "swap",
+        "message"
+      ],
+      "examples": {
+        "LR-1": "address",
+        "LR-2": "missing-item",
+        "LR-3": "pause",
+        "LR-4": "skip",
+        "LR-5": "swap",
+        "LK-1": "message"
+      }
+    }
   }
 }

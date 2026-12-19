@@ -186,12 +186,20 @@ async def probe(call: Callable[[str, dict[str, Any]], Awaitable[Any]], tools: li
 
 # ---- stages -------------------------------------------------------------------------------
 
+def _facts_first(samples: dict[str, Any]) -> dict[str, Any]:
+    """Live observations first, so a length cut never drops them."""
+    first = {k: v for k, v in samples.items() if k.startswith(("observed:", "live:"))}
+    return {**first, **{k: v for k, v in samples.items() if k not in first}}
+
+
 async def implement(mold: dict[str, Any], tools: list[dict[str, Any]], samples: dict[str, Any], *,
                     product_id: str, run_id: str, order_id: str, version: str,
                     previous: str | None = None, change_text: str | None = None) -> str:
     user = (f"{RUNTIME_API}\n\nMold (the client's rules):\n{json.dumps(mold, ensure_ascii=False)}\n\n"
             f"World tools:\n{tool_doc(tools)}\n\nSample responses from the practice copy:\n"
-            f"{json.dumps(samples, ensure_ascii=False)[:12000]}")
+            f"{json.dumps(_facts_first(samples), ensure_ascii=False)[:20000]}")
+    if change_text and not previous:
+        user += (f"\n\nFindings from live traffic (these override any guess; follow them exactly):\n{change_text}")
     if previous and change_text:
         user += (f"\n\nA change order arrived: {change_text}\nThe mold above already includes it. Here is the "
                  f"current code; change what the mold changes and keep everything else:\n```python\n{previous}```")

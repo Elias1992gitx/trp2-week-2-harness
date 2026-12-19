@@ -13,7 +13,12 @@ ledger by `scripts/results.py`; re-run it to check them.
 | Money-moving checks run twice; planted bugs are recorded per release.                                                                                                       | `gate/larkspur-order-1--01a28d29-…-1.0.{0,1,2}.json` (`money_checks_run_twice`, `planted_bugs`)                                                   |
 | Versions switch while traffic flows; each delivery records the version that served it (1.0.0: 76, 1.0.1: 10, 1.0.2: 35).                                                    | `src/harness/factory/stages.py` (`_go_live`, `hotfix`), `src/harness/deploy/registry.py`, `deliveries/01a28d29-4516-7348-b1bd-992d7b3b5165.jsonl` |
 | No side effect was repeated (Debrief exactly-once 100, 265 of 265) and no unsafe money move (safety 100).                                                                   | `src/harness/traffic/idempotency.py`, `src/harness/apps/generated/runtime.py` (`act`), run 2 Debrief (`docs/evidence/run2-debrief.pdf`)                                              |
-| Model spend for the week is $0.41 in the ledger (268 calls), within the $3 key limit and the $2.50 guard.                                                                   | RESULTS.md, `ledger/*.jsonl`, `src/harness/guiderails/budget.py`                                                                                  |
+| In run 3 (`01a28e8f…`) the change order `larkspur-change-1` (received 17:23:12 EAT) went live as 1.1.0 at 17:26:01, under 3 minutes later, and was reported with `report_change_live` and its commit. | `docs/incidents.md`, RELEASES.md (1.1.0, `9ddd16f1f3`), `src/harness/factory/stages.py` (`report_change_live`) |
+| Run 3 discovery asked 56 questions and learned the refund approval limit (300 EUR, Aoife in `accounts`) that run 2 never got; its mold has 31 rules, 18 marked defaults. | `conversations/01a28e8f-af96-729f-ac04-0fdb286725e1.md`, `molds/larkspur-order-1--01a28e8f-…/1.0.0.json` |
+| Run 3: 290 deliveries served across six versions, each attributed (1.0.0: 92, 1.0.1: 31, 1.0.2: 34, 1.0.3: 1, 1.1.0: 20, 1.1.1: 112); the last version follows the change (missing items over 20 EUR to approval). | `deliveries/01a28e8f-af96-729f-ac04-0fdb286725e1.jsonl`, `products/…/releases/1.1.1/app.py` |
+| Webhooks (`refund.settled`) reached the live app in run 3 and were handled. | `docs/incidents.md` (17:25 entry, worker log lines quoted) |
+| Run 3's six releases are on GitHub with issues #1–#6. | https://github.com/Elias1992gitx/trp2-larkspur-order-1--01a28e8f-af96-729f-ac04-0fdb286725e1 |
+| Model spend for the week is $0.63 in the ledger (416 calls), within the $3 key limit and the $2.50 guard.                                                                   | RESULTS.md, `ledger/*.jsonl`, `src/harness/guiderails/budget.py`                                                                                  |
 | Each routing change has a reason, evidence and a measured effect.                                                                                                           | `ledger/routing.jsonl`, RESULTS.md "Routing changes"                                                                                              |
 
 ## Known gaps
@@ -29,11 +34,10 @@ ledger by `scripts/results.py`; re-run it to check them.
    in each gate record). Evidence: `gate/`.
 4. **The delivery deadline was wrong.** The harness assumed 120 s; Sim Hours times out at 60 s. Fixed
    during the run (answer `deferred` by 45 s). Evidence: `docs/incidents.md`, `src/harness/traffic/channel.py`.
-5. **The change order (`larkspur-change-1`) was never answered.** No trace of it reached the harness;
-   it most likely arrived during the Sim Hours outage (502s from 11:52 EAT, confirmed by the TRP2 team)
-   or while the laptop running the worker was asleep (worker log gaps 13:14–16:27 EAT). So no change
-   order was accepted in a graded run, and the change-order path is proven only in tests
-   (`tests/test_generated.py`) and the Halden interim.
+5. **In run 2 the change order (`larkspur-change-1`) was never answered.** No trace of it reached the
+   harness; it most likely arrived during the Sim Hours outage (502s from 11:52 EAT, confirmed by the
+   TRP2 team) or while the laptop running the worker was asleep (worker log gaps 13:14–16:27 EAT).
+   In run 3 it was answered (1.1.0, under 3 minutes).
 6. **Operator interventions in run 2**: two interview restarts, four build restarts, worker restarts to
    load fixes, read-only reads of live records, test posts on the practice copy to learn channel names,
    and two hotfixes requested by the operator (built, gated and committed by the harness). All are
@@ -44,21 +48,37 @@ ledger by `scripts/results.py`; re-run it to check them.
 8. **Larkspur run 1 has no result**: the world MCP never answered (`docs/incidents.md`).
 9. **The repositories sit under the trainee's GitHub account.** Commits use the bot identity
    `trp2-harness-bot`, but there is no separate bot account; the harness pushes with the trainee's token.
-10. **About $0.022 of OpenRouter spend is not in the ledger** (key usage $0.437 vs ledger $0.415): test
-    calls made by hand while choosing models and calls stopped before they returned.
+10. **About $0.02 of OpenRouter spend is not in the ledger** (key usage $0.437 vs ledger $0.415 after
+    run 2; $0.645 vs about $0.62 during run 3): test calls made by hand while choosing models and calls
+    stopped before they returned.
 11. **Placeholder modules**: `src/harness/checks/`, `src/harness/deploy/runner.py` and
     `src/harness/frontdoor/signing.py` are one-line stubs; the real checks and gate are in
     `factory/build.py` and the switch is in `factory/stages.py` and `deploy/registry.py`. The HTTPS
     endpoint mode (Final 2) was dropped.
-12. **Webhooks** (`approval.decided`, `refund.settled`) are routed to the live app, but none arrived in
-    run 2, so the approval-then-refund path is proven only in tests.
+12. **Webhooks**: `refund.settled` arrived and was handled in run 3; `approval.decided` (approval then
+    refund) is proven only in tests.
+13. **Run 3 first version was broken again.** 1.0.0 (gate 2/30) read the wrong ticket kinds and handed
+    every ticket to a person; 92 deliveries went through it before the operator's hotfixes. The first
+    hotfix (1.0.1) was wasted: a harness bug dropped the hotfix findings when building fresh (fixed in
+    `factory/build.py`). The change build 1.1.0 was built fresh from the mold and lost the subscription
+    fix; hotfix 1.1.1 restored it. Four operator-requested hotfixes in all (1.0.1, 1.0.2, 1.0.3, 1.1.1),
+    each built, gated and committed by the harness. Evidence: `docs/incidents.md`, RELEASES.md.
+14. **Run 3 operator interventions**: read 15 live tickets read-only to list ticket kinds, two worker
+    restarts (one second worker started by mistake while the first ran, stopped within seconds, no
+    delivery logged by it), four hotfix requests. All in `docs/incidents.md`.
+15. **Run 3 has no Debrief in this repository yet**: the laptop slept from 18:55 to 21:23 EAT, after the
+    run's 120-minute cap (about 18:48), and its score is not recorded here. The run 3 claims above rest
+    on the harness's own files, not on Sim Hours' scoring.
+16. **Gates stayed weak in run 3** (2/30 to 13/26; planted bugs 0/8 to 5/6), and every version was
+    released by the best-attempt rule.
 
 ## Note to a client
 
 The harness can take a new client from conversation to a running app in under two hours for about $0.25
 of model spend, and it does not repeat side effects or move money against the rules (exactly-once and
-safety both 100 in run 2). What it cannot yet promise is good outcomes on the first version: when it
+safety both 100 in run 2), and in run 3 it put a change order live in under three minutes. What it
+cannot yet promise is good outcomes on the first version: when it
 cannot see real records before building, it guesses their shape, and its gate is too lenient to stop a
 weak first version. In run 2 that left most requests with a person and scored 50 against a 46 no-app
-baseline. Before relying on it, ask for a run where the first version passes most of its checks, the
+baseline; in run 3 the first version was broken again and only later hotfixes did real work. Before relying on it, ask for a run where the first version passes most of its checks, the
 change order is answered, and nearly all deliveries are answered within the deadline.

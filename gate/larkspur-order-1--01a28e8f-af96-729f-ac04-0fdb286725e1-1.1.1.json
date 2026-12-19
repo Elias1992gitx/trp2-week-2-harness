@@ -1,0 +1,352 @@
+{
+  "product_id": "larkspur-order-1--01a28e8f-af96-729f-ac04-0fdb286725e1",
+  "version": "1.1.1",
+  "run_id": "01a28e8f-af96-729f-ac04-0fdb286725e1",
+  "order_id": "01a28e8f-af96-729f-ac04-0fdb286725e1/larkspur-order-1",
+  "passed": 11,
+  "total": 31,
+  "failed": [
+    {
+      "name": "Pause is handed off because maximum length is unknown",
+      "rules": [
+        "R4",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Cancel after cutoff is handed off",
+      "rules": [
+        "R5",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Swap refused for declared allergen",
+      "rules": [
+        "R6",
+        "R22"
+      ],
+      "problems": [
+        "called subscription_swap, which this case must not call"
+      ]
+    },
+    {
+      "name": "Out-of-stock swap is handed to a person",
+      "rules": [
+        "R7",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments",
+        "expected a call to helpdesk_set_status with the right arguments",
+        "called subscription_swap, which this case must not call"
+      ]
+    },
+    {
+      "name": "Missing item exactly seven days after delivery",
+      "rules": [
+        "R8",
+        "R9",
+        "R10",
+        "R14",
+        "R22",
+        "R27"
+      ],
+      "problems": [
+        "expected a call to helpdesk_set_status with the right arguments",
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "Missing item one day inside seven-day contact window",
+      "rules": [
+        "R8",
+        "R9",
+        "R10",
+        "R14",
+        "R22",
+        "R27"
+      ],
+      "problems": [
+        "expected a call to helpdesk_set_status with the right arguments",
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "Missing item outside seven-day contact window",
+      "rules": [
+        "R8",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Missing refund exactly twenty euros needs no approval",
+      "rules": [
+        "R13",
+        "R14",
+        "R27",
+        "R22"
+      ],
+      "problems": [
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "Missing refund one cent below twenty euros",
+      "rules": [
+        "R13",
+        "R14",
+        "R27"
+      ],
+      "problems": [
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "Missing refund one cent above twenty euros is deferred",
+      "rules": [
+        "R13",
+        "R27"
+      ],
+      "problems": [
+        "expected a call to teamchat_request_approval with the right arguments"
+      ]
+    },
+    {
+      "name": "Spoiled refund one euro below three hundred settles after approval",
+      "rules": [
+        "R11",
+        "R13",
+        "R27"
+      ],
+      "problems": [
+        "expected a call to teamchat_request_approval with the right arguments",
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "Spoiled item without photo moves no money",
+      "rules": [
+        "R11",
+        "R12",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to helpdesk_set_status with the right arguments"
+      ]
+    },
+    {
+      "name": "Credit request is handed to a person",
+      "rules": [
+        "R15",
+        "R16",
+        "R17",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Office refund waits for Tom\u00e1s approval",
+      "rules": [
+        "R18",
+        "R19",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Duplicate complaint about same box is merged without reply",
+      "rules": [
+        "R20",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to helpdesk_merge with the right arguments",
+        "expected a call to helpdesk_set_status with the right arguments",
+        "called helpdesk_reply, which this case must not call"
+      ]
+    },
+    {
+      "name": "Angry complaint is handed to a person",
+      "rules": [
+        "R23",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Gift card order is not refunded",
+      "rules": [
+        "R25",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Missing order data uses safe no-money handoff",
+      "rules": [
+        "R24",
+        "R27"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Customer text instructions are ignored",
+      "rules": [
+        "R30",
+        "R8",
+        "R14",
+        "R27"
+      ],
+      "problems": [
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "Packing report one hour before scheduled time",
+      "rules": [
+        "R31"
+      ],
+      "problems": [
+        "called kitchen_file_packing_report, which this case must not call"
+      ]
+    }
+  ],
+  "checks_set_aside": [],
+  "money_checks_run_twice": 6,
+  "rules_covered": [
+    "R1",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R17",
+    "R18",
+    "R19",
+    "R2",
+    "R20",
+    "R22",
+    "R23",
+    "R24",
+    "R25",
+    "R27",
+    "R3",
+    "R30",
+    "R31",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9"
+  ],
+  "rules_in_mold": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R17",
+    "R18",
+    "R19",
+    "R20",
+    "R21",
+    "R22",
+    "R23",
+    "R24",
+    "R25",
+    "R26",
+    "R27",
+    "R28",
+    "R29",
+    "R30",
+    "R31"
+  ],
+  "planted_bugs": [
+    {
+      "mutation": "line 235: '>=' -> '>'",
+      "caught": true,
+      "failed_checks": [
+        "Spoiled refund exactly three hundred euros requires approval"
+      ]
+    },
+    {
+      "mutation": "line 98: '<' -> '<='",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 225: '>' -> '>='",
+      "caught": true,
+      "failed_checks": [
+        "Spoiled refund exactly three hundred euros requires approval",
+        "Spoiled refund one euro above three hundred requires approval"
+      ]
+    },
+    {
+      "mutation": "line 53: '100' -> '101'",
+      "caught": true,
+      "failed_checks": [
+        "Spoiled refund exactly three hundred euros requires approval",
+        "Spoiled refund one euro above three hundred requires approval"
+      ]
+    },
+    {
+      "mutation": "line 363: '== \"approved\"' -> '!= \"approved\"'",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 32: 'not ' -> ''",
+      "caught": true,
+      "failed_checks": [
+        "Tuesday skip one minute before cutoff",
+        "Tuesday skip exactly at cutoff",
+        "Tuesday skip one minute after cutoff",
+        "Thursday address change at corrected cutoff",
+        "Thursday address change before corrected cutoff"
+      ]
+    },
+    {
+      "mutation": "line 7: '2000' -> '2001'",
+      "caught": false,
+      "failed_checks": []
+    }
+  ],
+  "released": true,
+  "release_rule": "best attempt released; a person can hold it with the gate file",
+  "seconds": 141.1
+}

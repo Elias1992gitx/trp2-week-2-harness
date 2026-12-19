@@ -18,6 +18,12 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DEBRIEF_NOTE = {
+    "01a28d29-4516-7348-b1bd-992d7b3b5165": (
+        "Sim Hours sent 265 deliveries in this run; its Debrief scores 77 answered in time "
+        "(see CLAIMS.md: most of the rest fell in a platform outage and a 60 s deadline the "
+        "harness first assumed was 120 s)."),
+}
 GRADED_RUNS = {"01a28d29-4516-7348-b1bd-992d7b3b5165": "Larkspur run 2 (graded Friday client)"}
 
 
@@ -71,7 +77,8 @@ def releases_md(ledgers: dict[str, list[dict]]) -> str:
                 caught, n = sum(1 for m in planted if m.get("caught")), len(planted)
             else:
                 caught, n = planted.get("caught"), planted.get("total")
-            kind = gate.get("kind") or ("hotfix" if r["version"].split(".")[2] != "0" else "new product")
+            _, minor, patch = r["version"].split(".")
+            kind = gate.get("kind") or ("hotfix" if patch != "0" else "change order" if minor != "0" else "new product")
             run = r.get("run_id") or "none (local smoke build)"
             url = f"https://github.com/Elias1992gitx/trp2-{product}"
             lines.append(f"| {product} | {r['version']} | {kind} | `{sha[:10]}` | {r['time']} | {run} | "
@@ -126,8 +133,13 @@ def results_md(ledgers: dict[str, list[dict]]) -> str:
                      and x.get("stage") in ("mold", "implement", "examine", "evaluate", "repair")]
                 out.append(f"| {r['version']} | {len(b)} | {sum(x.get('seconds') or 0 for x in b):.1f} | "
                            f"{money(sum(x.get('cost_usd') or 0 for x in b))} |")
-            out += ["", "No change order was accepted in a graded run, so there is no per-change figure; "
-                    "1.0.1 and 1.0.2 were hotfixes the operator requested (CLAIMS.md).", ""]
+            changes = [r["version"] for r in rel if r["version"].split(".")[1] != "0" and r["version"].endswith(".0")]
+            if changes:
+                out += ["", f"Accepted change orders: {', '.join(changes)} (build cost and time in the row above; "
+                        "versions ending in a non-zero patch number are operator-requested hotfixes, CLAIMS.md).", ""]
+            else:
+                out += ["", "No change order reached this product, so there is no per-change figure; "
+                        "versions ending in a non-zero patch number are operator-requested hotfixes (CLAIMS.md).", ""]
 
         run = (rs[0].get("run_id") if rs else None) or ""
         dfile = ROOT / "deliveries" / f"{run}.jsonl"
@@ -143,9 +155,7 @@ def results_md(ledgers: dict[str, list[dict]]) -> str:
                     f"statuses {dict(Counter(d['status'] for d in ds))}.", "",
                     f"Model calls made by the live app between the first and last delivery: "
                     f"{len(live_reads)} reads, ${rc:.6f}, so ${rc / len(ds):.6f} per delivery served.", "",
-                    "Sim Hours sent 265 deliveries in this run; its Debrief scores 77 answered in time "
-                    "(see CLAIMS.md: most of the rest fell in a platform outage and a 60 s deadline the "
-                    "harness first assumed was 120 s).", ""]
+                    DEBRIEF_NOTE.get(run, "No Debrief figures recorded for this run yet (CLAIMS.md)."), ""]
 
     out += ["## Routing changes", "",
             "From `ledger/routing.jsonl`. The effect is measured on the same stage's ledger rows "

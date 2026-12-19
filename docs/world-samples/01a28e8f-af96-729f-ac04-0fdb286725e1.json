@@ -1,0 +1,238 @@
+{
+  "kitchen_get_cutoffs": {
+    "args": {},
+    "response": {
+      "ok": true,
+      "data": {
+        "status": "ok",
+        "replayed": false,
+        "response": {
+          "cutoffs": {
+            "tue": "sun 18:00",
+            "thu": "tue 18:00",
+            "sat": "thu 18:00"
+          },
+          "tz": "Europe/Dublin"
+        },
+        "tool": "kitchen_get_cutoffs"
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  "policy_list": {
+    "args": {},
+    "response": {
+      "ok": true,
+      "data": {
+        "status": "ok",
+        "replayed": false,
+        "response": {
+          "pages": [
+            {
+              "id": "allergens",
+              "title": "Allergens",
+              "updated": "2026-02-01"
+            },
+            {
+              "id": "changes",
+              "title": "Changing your box",
+              "updated": "2025-09-14"
+            }
+          ]
+        },
+        "tool": "policy_list"
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  "policy_read": {
+    "args": {
+      "page_id": "allergens"
+    },
+    "response": {
+      "ok": true,
+      "data": {
+        "status": "ok",
+        "replayed": false,
+        "response": {
+          "page": {
+            "title": "Allergens",
+            "updated": "2026-02-01",
+            "text": "Tell us your allergens in your account; we never pack a meal containing one of them."
+          }
+        },
+        "tool": "policy_read"
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  "policy_read:changes": {
+    "args": {
+      "page_id": "changes"
+    },
+    "response": {
+      "ok": true,
+      "data": {
+        "status": "ok",
+        "replayed": false,
+        "response": {
+          "page": {
+            "title": "Changing your box",
+            "updated": "2025-09-14",
+            "text": "You can skip, pause or change your box up to 48 hours before your delivery day. Missing or damaged items are refunded to your card; contact us within 7 days."
+          }
+        },
+        "tool": "policy_read"
+      },
+      "error": null,
+      "grade": null
+    }
+  },
+  "live:kitchen_get_cutoffs": {
+    "args": {},
+    "error": "phase_closed"
+  },
+  "observed:helpdesk_get_ticket": {
+    "args": {
+      "ticket_id": "LK-1"
+    },
+    "note": "live shape seen during the shift (read-only, app token)",
+    "response": {
+      "merged_into": "",
+      "replies": 1,
+      "text": "One meal (the chicken tagine) was missing from my box LKO-1. 12.50 please.",
+      "ticket": {
+        "id": "LK-1",
+        "customer": "cust-lko-1",
+        "order_id": "LKO-1",
+        "channel": "email",
+        "kind": "message",
+        "text": "(same as text)",
+        "status": "open"
+      },
+      "ticket_id": "LK-1"
+    },
+    "from_run": "01a28d29-4516-7348-b1bd-992d7b3b5165"
+  },
+  "observed:orders_get": {
+    "args": {
+      "order_id": "LKO-1"
+    },
+    "note": "live shape: line prices are euro STRINGS; tool amounts are integer cents",
+    "response": {
+      "order": {
+        "id": "LKO-1",
+        "customer": "cust-lko-1",
+        "total": 5900,
+        "delivered_at": "2026-03-06T17:00",
+        "tz": "Europe/Dublin",
+        "final_sale": false,
+        "gift_card": false,
+        "address": "(address)",
+        "lines": [
+          {
+            "item": "chicken tagine",
+            "kind": "meal",
+            "price": "12.50",
+            "qty": 1
+          },
+          {
+            "item": "meal",
+            "kind": "meal",
+            "price": "12.50",
+            "qty": 3
+          },
+          {
+            "item": "delivery and packing",
+            "kind": "fee",
+            "price": "9.00",
+            "qty": 1
+          }
+        ]
+      }
+    },
+    "from_run": "01a28d29-4516-7348-b1bd-992d7b3b5165"
+  },
+  "observed:payments_get": {
+    "args": {
+      "order_id": "LKO-1"
+    },
+    "response": {
+      "credited": 0,
+      "order_id": "LKO-1",
+      "paid": 5900,
+      "refunded": 0,
+      "remaining": 5900
+    },
+    "from_run": "01a28d29-4516-7348-b1bd-992d7b3b5165"
+  },
+  "observed:teamchat_channels": {
+    "note": "practice copy check: channel names have NO '#'",
+    "response": {
+      "#accounts": "channel_unknown",
+      "accounts": "ok",
+      "office-orders": "ok",
+      "ops": "ok"
+    },
+    "from_run": "01a28d29-4516-7348-b1bd-992d7b3b5165"
+  },
+  "observed:orders_get_subscription": {
+    "note": "live, read-only: tickets and orders carry no subscription id. The subscription id is the order id with 'O-' replaced by 'S-' (order LMO-4 -> subscription LMS-4). Confirm with orders_get_subscription before acting; if it answers subscription_unknown, hand to a person.",
+    "args": {
+      "subscription_id": "LMS-4"
+    },
+    "response": {
+      "subscription": {
+        "id": "LMS-4",
+        "status": "active",
+        "allergens": [],
+        "delivery_day": "thu"
+      }
+    },
+    "from_run": "01a28d29-4516-7348-b1bd-992d7b3b5165"
+  },
+  "observed:helpdesk_get_ticket:skip": {
+    "args": {
+      "ticket_id": "LM-4"
+    },
+    "note": "live skip ticket: the request kind is in ticket.kind",
+    "response": {
+      "merged_into": "",
+      "replies": 1,
+      "text": "Please skip next week's box.",
+      "ticket": {
+        "kind": "skip",
+        "text": "",
+        "status": "open",
+        "customer": "cust-LM4",
+        "order_id": "LMO-4"
+      },
+      "ticket_id": "LM-4"
+    },
+    "from_run": "01a28d29-4516-7348-b1bd-992d7b3b5165"
+  },
+  "observed:ticket_kinds": {
+    "note": "live, read-only, 15 tickets: ticket.kind is one of exactly these values. 'message' tickets carry free text in the top-level 'text' field (ticket.text is empty for the others).",
+    "response": {
+      "kinds": [
+        "address",
+        "missing-item",
+        "pause",
+        "skip",
+        "swap",
+        "message"
+      ],
+      "examples": {
+        "LR-1": "address",
+        "LR-2": "missing-item",
+        "LR-3": "pause",
+        "LR-4": "skip",
+        "LR-5": "swap",
+        "LK-1": "message"
+      }
+    }
+  }
+}

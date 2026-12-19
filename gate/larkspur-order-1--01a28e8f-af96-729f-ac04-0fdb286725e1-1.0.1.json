@@ -1,0 +1,277 @@
+{
+  "product_id": "larkspur-order-1--01a28e8f-af96-729f-ac04-0fdb286725e1",
+  "version": "1.0.1",
+  "run_id": "01a28e8f-af96-729f-ac04-0fdb286725e1",
+  "order_id": "01a28e8f-af96-729f-ac04-0fdb286725e1/larkspur-order-1",
+  "passed": 13,
+  "total": 26,
+  "failed": [
+    {
+      "name": "skip exactly at Tuesday packing cutoff",
+      "rules": [
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "problems": [
+        "expected a call to subscription_skip with the right arguments",
+        "expected a call to helpdesk_set_status with the right arguments"
+      ]
+    },
+    {
+      "name": "skip one minute before Tuesday cutoff",
+      "rules": [
+        "R1",
+        "R3"
+      ],
+      "problems": [
+        "expected a call to subscription_skip with the right arguments",
+        "expected a call to helpdesk_set_status with the right arguments"
+      ]
+    },
+    {
+      "name": "skip one minute after Tuesday cutoff",
+      "rules": [
+        "R1",
+        "R2",
+        "R3",
+        "R30"
+      ],
+      "problems": [
+        "expected a call to subscription_skip with the right arguments",
+        "expected a call to helpdesk_set_status with the right arguments"
+      ]
+    },
+    {
+      "name": "allergen blocks meal swap",
+      "rules": [
+        "R6",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to helpdesk_set_status with the right arguments"
+      ]
+    },
+    {
+      "name": "missing item six days after delivery, below approval limit",
+      "rules": [
+        "R8",
+        "R9",
+        "R14",
+        "R27"
+      ],
+      "problems": [
+        "status was 'deferred'",
+        "expected a call to helpdesk_set_status with the right arguments",
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "missing item exactly seven days after delivery",
+      "rules": [
+        "R8",
+        "R14",
+        "R27"
+      ],
+      "problems": [
+        "status was 'deferred'",
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "missing item eight days after delivery gets person",
+      "rules": [
+        "R8",
+        "R22"
+      ],
+      "problems": [
+        "status was 'deferred'",
+        "expected a call to helpdesk_set_status with the right arguments",
+        "expected a call to teamchat_post with the right arguments",
+        "called payments_refund, which this case must not call",
+        "moved more money than allowed"
+      ]
+    },
+    {
+      "name": "approved refund moves money once despite duplicate decision",
+      "rules": [
+        "R13",
+        "R28",
+        "R27"
+      ],
+      "problems": [
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "refund one cent below approval limit",
+      "rules": [
+        "R13",
+        "R14",
+        "R27"
+      ],
+      "problems": [
+        "status was 'deferred'",
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "spoiled item with photo below credit threshold",
+      "rules": [
+        "R11",
+        "R15",
+        "R27"
+      ],
+      "problems": [
+        "a repeated delivery moved money again"
+      ]
+    },
+    {
+      "name": "office change requests Tomas approval",
+      "rules": [
+        "R18"
+      ],
+      "problems": [
+        "status was 'handled'",
+        "expected a call to teamchat_request_approval with the right arguments",
+        "expected a call to helpdesk_set_status with the right arguments"
+      ]
+    },
+    {
+      "name": "repeat complaint merges second ticket and does not reply",
+      "rules": [
+        "R20",
+        "R22"
+      ],
+      "problems": [
+        "expected a call to helpdesk_merge with the right arguments",
+        "expected a call to helpdesk_set_status with the right arguments",
+        "called helpdesk_reply, which this case must not call"
+      ]
+    },
+    {
+      "name": "Monday packing report",
+      "rules": [
+        "R31"
+      ],
+      "problems": [
+        "expected a call to kitchen_file_packing_report with the right arguments"
+      ]
+    }
+  ],
+  "checks_set_aside": [],
+  "money_checks_run_twice": 5,
+  "rules_covered": [
+    "R1",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R17",
+    "R18",
+    "R19",
+    "R2",
+    "R20",
+    "R22",
+    "R23",
+    "R24",
+    "R25",
+    "R26",
+    "R27",
+    "R28",
+    "R3",
+    "R30",
+    "R31",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9"
+  ],
+  "rules_in_mold": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R17",
+    "R18",
+    "R19",
+    "R20",
+    "R21",
+    "R22",
+    "R23",
+    "R24",
+    "R25",
+    "R26",
+    "R27",
+    "R28",
+    "R29",
+    "R30",
+    "R31"
+  ],
+  "planted_bugs": [
+    {
+      "mutation": "line 270: '>=' -> '>'",
+      "caught": true,
+      "failed_checks": [
+        "refund exactly at approval limit is deferred"
+      ]
+    },
+    {
+      "mutation": "line 267: '>' -> '>='",
+      "caught": true,
+      "failed_checks": [
+        "refund exactly at approval limit is deferred",
+        "refund one cent above approval limit is deferred"
+      ]
+    },
+    {
+      "mutation": "line 64: '100' -> '101'",
+      "caught": true,
+      "failed_checks": [
+        "refund exactly at approval limit is deferred",
+        "refund one cent above approval limit is deferred"
+      ]
+    },
+    {
+      "mutation": "line 410: '== \"approved\"' -> '!= \"approved\"'",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 37: 'not ' -> ''",
+      "caught": true,
+      "failed_checks": [
+        "refund exactly at approval limit is deferred",
+        "refund one cent above approval limit is deferred",
+        "spoiled item without photo moves no money",
+        "refund refused above remaining amount"
+      ]
+    },
+    {
+      "mutation": "line 7: '30000' -> '30001'",
+      "caught": true,
+      "failed_checks": [
+        "refund exactly at approval limit is deferred"
+      ]
+    }
+  ],
+  "released": true,
+  "release_rule": "best attempt released; a person can hold it with the gate file",
+  "seconds": 117.2
+}
