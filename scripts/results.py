@@ -23,6 +23,12 @@ DEBRIEF_NOTE = {
         "Sim Hours sent 265 deliveries in this run; its Debrief scores 77 answered in time "
         "(see CLAIMS.md: most of the rest fell in a platform outage and a 60 s deadline the "
         "harness first assumed was 120 s)."),
+    "01a28e8f-af96-729f-ac04-0fdb286725e1": (
+        "Debrief 68 (best run): 304 deliveries scored, 256 answered in time, 14 of 42 outcomes "
+        "correct (docs/evidence/run3-debrief.pdf)."),
+    "01a28faa-1893-762f-9848-11720dba7cf7": (
+        "Debrief 61: 305 deliveries scored, 289 answered in time, 4 of 42 outcomes correct; "
+        "Sim Hours service errors during the run (docs/evidence/run4-debrief.pdf, CLAIMS.md gap 17)."),
 }
 GRADED_RUNS = {"01a28d29-4516-7348-b1bd-992d7b3b5165": "Larkspur run 2 (graded Friday client)"}
 

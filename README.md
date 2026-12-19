@@ -7,8 +7,8 @@ traffic and ships changes while it runs.
 Sim Hours plays the client. The harness talks to it through **Factory contract v1** over the
 **Relay** transport.
 
-> **Status:** working. Contract check 100; Halden interim 91 (hand-directed app); Larkspur run 2 built by the
-> factory, 50 against a 46 no-app baseline. Design: DESIGN.md. What is proven and what is not: CLAIMS.md.
+> **Status:** working. Contract check 100; Halden interim 91 (hand-directed app); Larkspur runs built by the
+> factory against a 46 no-app baseline: run 2 50, run 3 68 (best), run 4 61. Design: DESIGN.md. What is proven and what is not: CLAIMS.md.
 > Releases: RELEASES.md. Cost, time and routing: RESULTS.md (regenerate with `uv run python scripts/results.py`).
 
 ---

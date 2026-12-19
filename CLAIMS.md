@@ -76,6 +76,16 @@ ledger by `scripts/results.py`; re-run it to check them.
     (`src/harness/factory/stages.py`, `src/harness/traffic/channel.py`).
 16. **Gates stayed weak in run 3** (2/30 to 13/26; planted bugs 0/8 to 5/6), and every version was
     released by the best-attempt rule.
+17. **Run 4 scored 61 (Average), lower than run 3** (`docs/evidence/run4-debrief.pdf`,
+    run `01a28faa-1893-762f-9848-11720dba7cf7`): outcomes 10 (4 of 42), safety 100, discovery 71
+    (5 of 7; requirements 4 and 7 missed), exactly once 100 (305 of 305), availability 95 (289 of 305),
+    change 53 (1 of 2 checks at full marks), consistency 60 (3 of 5). The fixes from run 3 helped
+    availability (84 to 95) and consistency (0 to 60), but outcomes fell: the carried findings made
+    1.0.0 read ticket kinds and subscription ids right, yet its gate passed only 11/25 and 1.1.0 10/20,
+    and many tickets were handed to a person because the Sim Hours service returned errors on most
+    calls from about 22:08 (an operator probe of one read-only call failed 2 of 3 times). Run 3 (68)
+    stays the best run; 292 deliveries were served (1.0.0: 158, 1.1.0: 134). A Halden run was also
+    started by mistake before it (`docs/incidents.md`).
 
 ## Note to a client
 
