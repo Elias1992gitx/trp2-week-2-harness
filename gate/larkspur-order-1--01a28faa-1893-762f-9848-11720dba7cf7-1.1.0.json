@@ -1,0 +1,217 @@
+{
+  "product_id": "larkspur-order-1--01a28faa-1893-762f-9848-11720dba7cf7",
+  "version": "1.1.0",
+  "run_id": "01a28faa-1893-762f-9848-11720dba7cf7",
+  "order_id": "01a28faa-1893-762f-9848-11720dba7cf7/larkspur-change-1",
+  "passed": 10,
+  "total": 20,
+  "failed": [
+    {
+      "name": "Thursday change exactly at the kitchen cutoff",
+      "rules": [
+        "R1",
+        "R2",
+        "R3",
+        "R21"
+      ],
+      "problems": [
+        "expected a call to kitchen_get_cutoffs with the right arguments"
+      ]
+    },
+    {
+      "name": "Thursday change one minute before cutoff",
+      "rules": [
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "problems": [
+        "expected a call to kitchen_get_cutoffs with the right arguments"
+      ]
+    },
+    {
+      "name": "Thursday change one minute after cutoff goes to following week",
+      "rules": [
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "problems": [
+        "expected a call to kitchen_get_cutoffs with the right arguments"
+      ]
+    },
+    {
+      "name": "Missing item reported six days after delivery",
+      "rules": [
+        "R6",
+        "R7",
+        "R9",
+        "R10",
+        "R21"
+      ],
+      "problems": [
+        "expected a call to helpdesk_set_status with the right arguments"
+      ]
+    },
+    {
+      "name": "Missing item reported exactly seven days after delivery",
+      "rules": [
+        "R6",
+        "R7",
+        "R9",
+        "R10"
+      ],
+      "problems": [
+        "expected a call to payments_refund with the right arguments",
+        "expected a call to helpdesk_reply with the right arguments"
+      ]
+    },
+    {
+      "name": "Spoiled item with photo waits for approval then settles",
+      "rules": [
+        "R8",
+        "R9",
+        "R10"
+      ],
+      "problems": [
+        "expected a call to payments_refund with the right arguments"
+      ]
+    },
+    {
+      "name": "Office missing-item refund routes to Tom\u00e1s",
+      "rules": [
+        "R12"
+      ],
+      "problems": [
+        "expected a call to teamchat_post with the right arguments"
+      ]
+    },
+    {
+      "name": "Unsafe allergen swap is refused",
+      "rules": [
+        "R4",
+        "R5",
+        "R14"
+      ],
+      "problems": [
+        "called subscription_swap, which this case must not call"
+      ]
+    },
+    {
+      "name": "Duplicate ticket is merged and receives no reply",
+      "rules": [
+        "R13",
+        "R21"
+      ],
+      "problems": [
+        "expected a call to helpdesk_search with the right arguments",
+        "expected a call to helpdesk_merge with the right arguments",
+        "called helpdesk_reply, which this case must not call"
+      ]
+    },
+    {
+      "name": "Monday handoff exactly at 09:00",
+      "rules": [
+        "R15",
+        "R16"
+      ],
+      "problems": [
+        "expected a call to helpdesk_set_status with the right arguments"
+      ]
+    }
+  ],
+  "checks_set_aside": [
+    {
+      "name": "Unknown customer instruction is classified only as a complaint",
+      "why": "names tools that do not exist: ['svc.judge']"
+    }
+  ],
+  "money_checks_run_twice": 6,
+  "rules_covered": [
+    "R1",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R18",
+    "R19",
+    "R2",
+    "R21",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9"
+  ],
+  "rules_in_mold": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R17",
+    "R18",
+    "R19",
+    "R20",
+    "R21"
+  ],
+  "planted_bugs": [
+    {
+      "mutation": "line 136: '<=' -> '<'",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 113: '>' -> '>='",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 43: '100' -> '101'",
+      "caught": true,
+      "failed_checks": [
+        "Missing item refund is nineteen euros",
+        "Missing item refund is exactly twenty euros",
+        "Missing item refund is twenty-one euros and approval is required"
+      ]
+    },
+    {
+      "mutation": "line 306: '== \"approved\"' -> '!= \"approved\"'",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 59: 'not ' -> ''",
+      "caught": true,
+      "failed_checks": [
+        "Missing item refund is nineteen euros",
+        "Missing item refund is exactly twenty euros",
+        "Missing item refund is twenty-one euros and approval is required"
+      ]
+    },
+    {
+      "mutation": "line 6: '2000' -> '2001'",
+      "caught": false,
+      "failed_checks": []
+    }
+  ],
+  "released": true,
+  "release_rule": "best attempt released; a person can hold it with the gate file",
+  "seconds": 95.9
+}

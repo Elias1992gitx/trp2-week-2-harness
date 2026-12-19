@@ -36,7 +36,7 @@ OPS: dict[str, list[str]] = {
     "get_approval": ["teamchat_get_approval"],
 }
 
-RETRY_FOR_S = 25  # Sim Hours times out a deliver at 60 s; the channel answers by 45 s
+RETRY_FOR_S = 90  # the channel answers "deferred" by 45 s, so work may keep retrying after that (run 4 outage)
 
 
 class ServiceError(RuntimeError):
