@@ -355,8 +355,12 @@ async def build_generated(order_id: str, order: dict[str, Any], product_id: str)
     run = bundle["run"]
     mold = molds.load(product_id, FIRST_VERSION)
     _update_order(order_id, state="building", stage="implement", note="The builder is writing the app.")
+    findings = _findings(bundle["samples"])
+    if findings:
+        _log(f"order {order_id}: first build carries {findings.count(chr(10)) + 1} findings from earlier runs")
     rel = await builder.build_version(product_id=product_id, version=FIRST_VERSION, mold=mold, tools=_tools(run),
-                                      samples=bundle["samples"], run_id=run, order_id=order_id)
+                                      samples=bundle["samples"], run_id=run, order_id=order_id,
+                                      change_text=findings or None, kind="new product")
     _update_order(order_id, state="testing", stage="gate",
                   note=f"Gate: {rel['gate']['passed']}/{rel['gate']['total']} holdout checks.")
     return {"product_id": product_id, "version": FIRST_VERSION, "app": "generated", "base_order": order_id,
@@ -384,16 +388,47 @@ async def change_generated(order_id: str, order: dict[str, Any], current: dict[s
     # Edit the live code only if it was good; otherwise build the new version fresh from the updated mold.
     prev_gate = Path(f"gate/{product_id}-{current['version']}.json")
     g = json.loads(prev_gate.read_text()) if prev_gate.exists() else {}
-    good = g.get("total") and g.get("passed", 0) / g["total"] >= 0.8
+    # A hotfix version carries fixes proven on live traffic: always build the change on top of it.
+    good = bool(current.get("hotfix")) or bool(g.get("total") and g.get("passed", 0) / g["total"] >= 0.8)
     _log(f"order {order_id}: building {version} " + ("from the live code" if good else
          f"fresh from the mold (live version passed {g.get('passed')}/{g.get('total')} checks)"))
+    findings = _findings(bundle["samples"])
+    text = change_text if good or not findings else f"{change_text}\n\nAlso keep these findings from live traffic:\n{findings}"
     rel = await builder.build_version(product_id=product_id, version=version, mold=mold, tools=_tools(run),
                                       samples=bundle["samples"], run_id=run, order_id=order_id,
                                       previous=Path(current["code_path"]).read_text() if good else None,
-                                      change_text=change_text)
+                                      change_text=text, kind="change")
     return dict(current, version=version, code_path=rel["path"], commit=rel["commit"], change_order=order_id,
                 timezone=mold.get("timezone") or current.get("timezone"),
                 person_status=(mold.get("statuses") or {}).get("person") or current.get("person_status"))
+
+
+def _record_finding(run: str, version: str, reason: str) -> None:
+    """Keep a hotfix's finding with the run's samples: later builds of this run and later runs read it."""
+    key = f"observed:finding:{run[:8]}:{version}"
+    fact = {"note": reason, "from_run": run}
+    for path in (Path(f"docs/world-samples/{run}.json"), Path(f"ledger/discovery-{run}.json")):
+        if not path.exists():
+            continue
+        data = json.loads(path.read_text())
+        target = data["samples"] if "samples" in data else data
+        target[key] = fact
+        path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def _findings(samples: dict[str, Any]) -> str:
+    """Every recorded finding (this run's and earlier runs'), oldest first, one per line."""
+    notes = [v.get("note", "") for k, v in sorted(samples.items())
+             if k.startswith("observed:finding:") and isinstance(v, dict)]
+    return "\n".join(f"- {n}" for n in notes if n)
+
+
+_build_locks: dict[str, anyio.Lock] = {}
+
+
+def build_lock(product_id: str) -> anyio.Lock:
+    """One build at a time per product, so a change order builds on a hotfix in progress, not beside it."""
+    return _build_locks.setdefault(product_id, anyio.Lock())
 
 
 def _next_patch(version: str) -> str:
@@ -421,6 +456,7 @@ async def hotfix(product_id: str, reason: str) -> None:
         return
     run = current["run_id"]
     version = _next_patch(current["version"])
+    _record_finding(run, version, reason)
     bundle = json.loads(Path(f"ledger/discovery-{run}.json").read_text())
     mold = molds.load(product_id, current["version"])
     mold["version"] = version
@@ -429,7 +465,9 @@ async def hotfix(product_id: str, reason: str) -> None:
     rel = await builder.build_version(product_id=product_id, version=version, mold=mold, tools=_tools(run),
                                       samples=bundle["samples"], run_id=run,
                                       order_id=current.get("base_order") or product_id,
-                                      change_text=f"Hotfix: {reason}", kind="hotfix")
+                                      previous=Path(current["code_path"]).read_text() if current.get("hotfix") else None,
+                                      change_text=f"Hotfix. Findings from live traffic, all to be followed:\n"
+                                                  f"{_findings(bundle['samples'])}", kind="hotfix")
     product = dict(current, version=version, code_path=rel["path"], commit=rel["commit"], hotfix=reason)
     _go_live(product)
     _log(f"hotfix {product_id}: {version} live (commit {rel['commit'][:10]}); {current['version']} kept registered")
@@ -444,7 +482,8 @@ async def hotfix_watch() -> None:
             try:
                 req = json.loads(f.read_text())
                 f.rename(f.with_suffix(".running"))
-                await hotfix(req["product_id"], req["reason"])
+                async with build_lock(req["product_id"]):
+                    await hotfix(req["product_id"], req["reason"])
                 f.with_suffix(".running").rename(f.with_suffix(".done"))
             except Exception as e:
                 _log(f"hotfix failed ({type(e).__name__}: {str(e)[:200]})")
@@ -486,16 +525,17 @@ async def build(order_id: str) -> None:
     product_id = order.get("product_id") or order_id
     try:
         if order.get("kind") == "change":
-            restore(product_id)
-            current = store.get("products", product_id) or {
-                "product_id": product_id, "version": FIRST_VERSION, "app": "stub", "base_order": order_id}
-            if current.get("app") == "generated":
-                product = await change_generated(order_id, order, current)
-            else:
-                product = dict(current, version=_next_version(current["version"]), change_order=order_id)
-            _update_order(order_id, state="deploying", stage="deploy",
-                          note=f"Starting {product['version']} beside {current['version']}.")
-            _go_live(product)
+            async with build_lock(product_id):  # waits for a hotfix in progress, then builds on it
+                restore(product_id)
+                current = store.get("products", product_id) or {
+                    "product_id": product_id, "version": FIRST_VERSION, "app": "stub", "base_order": order_id}
+                if current.get("app") == "generated":
+                    product = await change_generated(order_id, order, current)
+                else:
+                    product = dict(current, version=_next_version(current["version"]), change_order=order_id)
+                _update_order(order_id, state="deploying", stage="deploy",
+                              note=f"Starting {product['version']} beside {current['version']}.")
+                _go_live(product)
             live_args = {"order_id": order.get("order_id") or order_id, "version": product["version"]}
             if product.get("commit"):
                 live_args["commit_sha"] = product["commit"]

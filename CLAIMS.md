@@ -66,9 +66,14 @@ ledger by `scripts/results.py`; re-run it to check them.
 14. **Run 3 operator interventions**: read 15 live tickets read-only to list ticket kinds, two worker
     restarts (one second worker started by mistake while the first ran, stopped within seconds, no
     delivery logged by it), four hotfix requests. All in `docs/incidents.md`.
-15. **Run 3 has no Debrief in this repository yet**: the laptop slept from 18:55 to 21:23 EAT, after the
-    run's 120-minute cap (about 18:48), and its score is not recorded here. The run 3 claims above rest
-    on the harness's own files, not on Sim Hours' scoring.
+15. **Run 3 scored 68 (Average), 22 above the no-app baseline (46)**
+    (`docs/evidence/run3-debrief.pdf`): outcomes 33 (14 of 42), safety 100, discovery 86 (6 of 7),
+    exactly once 100 (304 of 304), availability 84 (256 of 304), change 72 (0 of 2 checks at full
+    marks), consistency 0 (0 of 4 re-sent cases). 17 of the 28 outcome misses were served by the broken
+    1.0.0; the 4 inconsistent cases were tickets re-sent after a version switch (first answer from 1.0.0,
+    second from 1.1.1). Fixes for later runs: findings from hotfixes carried into the next first build,
+    change orders built on the live hotfix code, and a re-sent ticket given its first decision
+    (`src/harness/factory/stages.py`, `src/harness/traffic/channel.py`).
 16. **Gates stayed weak in run 3** (2/30 to 13/26; planted bugs 0/8 to 5/6), and every version was
     released by the best-attempt rule.
 

@@ -19,6 +19,22 @@ ANSWER_BY_S = 45.0
 BACKGROUND: Any = None
 
 
+def _ticket_key(run_id: str | None, args: dict[str, Any]) -> str | None:
+    """Ticket deliveries are keyed by ticket as well as request: a re-sent ticket gets the same decision."""
+    payload = args.get("payload") or {}
+    ticket = payload.get("ticket_id") if isinstance(payload, dict) else None
+    if args.get("kind") != "ticket.created" or not ticket:
+        return None
+    return f"{run_id}/{args.get('product_id', '')}/{ticket}"
+
+
+def _is_decision(result: dict[str, Any]) -> bool:
+    """A real decision, not a fallback after an error (those may be tried again)."""
+    text = str(result.get("summary") or "").lower()
+    return result.get("status") in ("handled", "deferred") and not any(
+        w in text for w in ("error", "unreadable", "failed"))
+
+
 async def deliver(args: dict[str, Any], run_id: str | None = None) -> dict[str, Any]:
     """Pass one delivery to the product's live version, at most once per request_id."""
     request_id = args["request_id"]
@@ -36,14 +52,23 @@ async def deliver(args: dict[str, Any], run_id: str | None = None) -> dict[str, 
             }
         else:
             version, app = live
-            answer = await app(args)
-            result = {
-                "request_id": request_id,
-                "status": answer["status"],
-                "served_by_version": version,
-            }
-            if answer.get("summary"):
-                result["summary"] = str(answer["summary"])[:SUMMARY_MAX]
+            ticket_key = _ticket_key(run_id, args)
+            earlier = idempotency.store().get("decided", ticket_key) if ticket_key else None
+            if earlier:
+                # The same ticket sent again under a new request id: give the same decision, act on nothing.
+                result = {"request_id": request_id, "status": earlier["status"], "served_by_version": version,
+                          "summary": f"Same decision as {earlier['request_id']}: {earlier.get('summary', '')}"[:SUMMARY_MAX]}
+            else:
+                answer = await app(args)
+                result = {
+                    "request_id": request_id,
+                    "status": answer["status"],
+                    "served_by_version": version,
+                }
+                if answer.get("summary"):
+                    result["summary"] = str(answer["summary"])[:SUMMARY_MAX]
+                if ticket_key and _is_decision(result):
+                    idempotency.store().put("decided", ticket_key, result)
         _log_delivery(run_id, args, result)
         return result
 
