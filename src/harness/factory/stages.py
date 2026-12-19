@@ -238,6 +238,50 @@ def _known(samples: dict[str, Any]) -> str:
     return "\n\n".join(parts)
 
 
+async def _probe_live(order_id: str, run: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
+    """Read-only reads on the live app copy: real record shapes when the practice copy is empty.
+
+    Only tools that change nothing are called (the same filter as the practice probe).
+    """
+    from harness.apps.halden.services import Services, load_schemas
+    from harness.factory import build as builder
+
+    world = idempotency.store().get("worlds", order_id) or {}
+    if not world.get("app_token") or not str(world.get("mcp_url", "")).startswith("http"):
+        return {}
+    svc = Services(world["mcp_url"], world["app_token"], load_schemas(run))
+    try:
+        with anyio.fail_after(240):
+            found = await builder.probe(lambda tool, args: svc.call(tool, **args), tools)
+    except Exception as e:
+        _log(f"order {order_id}: live read-only probe skipped ({type(e).__name__})")
+        return {}
+    out = {f"live:{k}": v for k, v in found.items() if not k.startswith("policy")}
+    _log(f"order {order_id}: read {len(out)} tools read-only on the live copy")
+    return out
+
+
+def _earlier_observations(order_id: str, run: str) -> dict[str, Any]:
+    """Facts observed live in earlier runs of the same order (same scenario): data shapes,
+    channel names, id patterns. Each is marked with the run it came from."""
+    name = order_id.split("/", 1)[-1]
+    out: dict[str, Any] = {}
+    for f in sorted(Path("docs/world-samples").glob("*.json")):
+        earlier = f.stem
+        if earlier == run or not idempotency.store().get("orders", f"{earlier}/{name}"):
+            continue
+        try:
+            data = json.loads(f.read_text())
+        except Exception:
+            continue
+        for k, v in data.items():
+            if k.startswith("observed:"):
+                out[k] = dict(v, from_run=earlier) if isinstance(v, dict) else v
+    if out:
+        _log(f"order {order_id}: {len(out)} facts observed in earlier runs of {name}")
+    return out
+
+
 async def discover_generic(order_id: str) -> dict[str, Any]:
     """Model-planned interview, the mold, and sample reads of the practice copy.
 
@@ -280,6 +324,8 @@ async def discover_generic(order_id: str) -> dict[str, Any]:
         samples = json.loads(samples_path.read_text())
     else:
         samples = await builder.probe(lambda tool, args: _world_call(order_id, tool, args), tools)
+        samples.update(await _probe_live(order_id, run, tools))
+        samples.update(_earlier_observations(order_id, run))
         samples_path.parent.mkdir(parents=True, exist_ok=True)
         samples_path.write_text(json.dumps(samples, indent=2, ensure_ascii=False))
     known = _known(samples)

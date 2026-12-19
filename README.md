@@ -7,7 +7,9 @@ traffic and ships changes while it runs.
 Sim Hours plays the client. The harness talks to it through **Factory contract v1** over the
 **Relay** transport.
 
-> **Status:** project skeleton only. Modules are placeholders. Nothing talks to Sim Hours yet.
+> **Status:** working. Contract check 100; Halden interim 91 (hand-directed app); Larkspur run 2 built by the
+> factory, 50 against a 46 no-app baseline. Design: DESIGN.md. What is proven and what is not: CLAIMS.md.
+> Releases: RELEASES.md. Cost, time and routing: RESULTS.md (regenerate with `uv run python scripts/results.py`).
 
 ---
 
@@ -19,10 +21,10 @@ Sim Hours plays the client. The harness talks to it through **Factory contract v
 | 2   | **Discovery**: asks the client's people questions and writes the **mold** (the spec). Defaults are marked.                                  | `harness/discovery/`       |
 | 3   | **Home per product**: a repository with issues per product, created by the harness under its own identity                                   | `harness/factory/repos.py` |
 | 4   | **Stage loop + routing**: analyse → plan → implement → evaluate, each stage routed to a harness and model, every run recorded in the ledger | `harness/factory/`         |
-| 5   | **Checks + gate**: an examiner (not the builder) writes holdout checks the builders cannot read; a version is released only if they pass    | `harness/checks/`          |
+| 5   | **Checks + gate**: an examiner (not the builder) writes holdout checks the builders cannot read; a version is released only if they pass    | `harness/factory/build.py` |
 | 6   | **Deployment**: runs each released version, health-checks it, knows which one is live                                                       | `harness/deploy/`          |
 | 7   | **Traffic channel**: passes each `deliver` call to the live version in time; the same `request_id` twice returns the first result           | `harness/traffic/`         |
-| 8   | **Change while live**: blue-green switch with no delivery dropped                                                                           | `harness/deploy/runner.py` |
+| 8   | **Change while live**: blue-green switch with no delivery dropped                                                                           | `harness/factory/stages.py` |
 | 9   | **Guiderails**: test mode only, budget and kill switch, approvals above the money limit, customer text treated as data                      | `harness/guiderails/`      |
 | 10  | **Watching** (optional): logs of deliveries, errors, retries and latency                                                                    | `deliveries/`, `ledger/`   |
 
