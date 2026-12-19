@@ -149,6 +149,13 @@ async def test_generated_product_end_to_end(monkeypatch):
     assert len(credits) == 1 and credits[0][2] == "secret-a" and credits[0][1]["amount"] == 500
     assert credits[0][1]["idempotency_key"]
 
+    # Hotfix: rebuilt in this process and switched without a restart; the next delivery uses it.
+    from harness.factory import stages
+    await stages.hotfix(pid, "fixes from the shift")
+    d_hf = dict(d, request_id="r-hf", payload={"ticket_id": "T9", "order_id": "O9"})
+    assert (await tools.handle("deliver", d_hf, "run-g"))["served_by_version"] == "1.0.1"
+    assert len([c for c in world.calls if c[0] == "payments_credit"]) == 1  # same ticket: no second credit
+
     # Change order: a new version, gated, switched live, reported.
     ch = order(kind="change", oid="o-2", text="Change order: the credit is now 7 euro.")
     ch["product_id"] = pid
@@ -157,7 +164,7 @@ async def test_generated_product_end_to_end(monkeypatch):
     d3 = dict(d, request_id="r3", payload={"ticket_id": "T10", "order_id": "O10"})
     world.state["T10"] = {"ticket_id": "T10", "order_id": "O10"}
     third = await tools.handle("deliver", d3, "run-g")
-    assert third["served_by_version"] == "1.1.0"
+    assert third["served_by_version"] == "1.1.0"  # 1.0.1 -> next minor
     assert [c for c in world.calls if c[0] == "payments_credit"][-1][1]["amount"] == 700
     assert any(c[0] == "report_change_live" and c[1].get("commit_sha") for c in world.calls)
     for f in Path(".").rglob("*"):

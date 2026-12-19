@@ -74,12 +74,15 @@ def render(m: dict[str, Any]) -> str:
 
 async def from_interview(brief: str, qa: list[dict[str, str]], tools: list[dict[str, Any]], *,
                          product_id: str, run_id: str, order_id: str, version: str,
-                         change_text: str | None = None, base: dict[str, Any] | None = None) -> dict[str, Any]:
+                         change_text: str | None = None, base: dict[str, Any] | None = None,
+                         known: str = "") -> dict[str, Any]:
     tool_lines = "\n".join(f"- {t.get('name')}: {(t.get('description') or '')[:160]} "
                            f"args={list(((t.get('input_schema') or t.get('inputSchema') or {}).get('properties') or {}))}"
                            for t in tools)
     interview = "\n".join(f"[{x['persona']}] Q: {x['q']}\nA: {x['a']}" for x in qa)
-    user = f"Brief:\n{brief}\n\nInterview:\n{interview}\n\nTools:\n{tool_lines}"
+    user = (f"Brief:\n{brief}\n\nWritten policies and data read from the client's systems "
+            f"(cite as source persona \"policy:<tool name>\"):\n{known[:20000] or '(none)'}\n\n"
+            f"Interview:\n{interview}\n\nTools:\n{tool_lines}")
     if change_text and base:
         user = (f"The current mold:\n{json.dumps(base, ensure_ascii=False)}\n\nA change order from the client:\n"
                 f"{change_text}\n\nApply the change: update only what it changes, keep every other rule, "

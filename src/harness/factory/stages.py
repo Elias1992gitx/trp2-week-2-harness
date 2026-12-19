@@ -227,6 +227,17 @@ def _brief_text(view: Any) -> str:
     return json.dumps(data, ensure_ascii=False)[:8000]
 
 
+def _known(samples: dict[str, Any]) -> str:
+    """The written policies first, then other reads, as compact text for the model stages."""
+    order = sorted(samples, key=lambda k: (not k.startswith("policy"), k))
+    parts = []
+    for k in order:
+        v = samples[k]
+        if "response" in v:
+            parts.append(f"## {k}({json.dumps(v.get('args'))})\n{json.dumps(v['response'], ensure_ascii=False)[:6000]}")
+    return "\n\n".join(parts)
+
+
 async def discover_generic(order_id: str) -> dict[str, Any]:
     """Model-planned interview, the mold, and sample reads of the practice copy.
 
@@ -262,16 +273,26 @@ async def discover_generic(order_id: str) -> dict[str, Any]:
     async def ask(pid: str, q: str) -> str:
         return _answer_text(await _world_call(order_id, "ask_person", {"persona_id": pid, "question": q}))
 
+    # Read the practice copy first (costs no questions): written policies shape the interview.
+    _update_order(order_id, state="discovering", stage="discover", note="Reading the client's systems.")
+    samples_path = Path(f"docs/world-samples/{run}.json")
+    if samples_path.exists():
+        samples = json.loads(samples_path.read_text())
+    else:
+        samples = await builder.probe(lambda tool, args: _world_call(order_id, tool, args), tools)
+        samples_path.parent.mkdir(parents=True, exist_ok=True)
+        samples_path.write_text(json.dumps(samples, indent=2, ensure_ascii=False))
+    known = _known(samples)
+    _log(f"order {order_id}: read {len(samples)} tools on the practice copy "
+         f"({sum(1 for k in samples if k.startswith('policy'))} policy reads)")
     _update_order(order_id, state="discovering", stage="discover", note="Interviewing the client's people.")
     qa = await interviewer.interview(view, [t["name"] for t in tools], ask, product_id=product_id, run_id=run,
-                                     order_id=order_id, conversation=Path(f"conversations/{run}.md"), log=_log)
-    _log(f"order {order_id}: {len(qa)} questions asked; probing the practice copy")
-    samples = await builder.probe(lambda tool, args: _world_call(order_id, tool, args), tools)
-    Path("docs/world-samples").mkdir(parents=True, exist_ok=True)
-    Path(f"docs/world-samples/{run}.json").write_text(json.dumps(samples, indent=2, ensure_ascii=False))
+                                     order_id=order_id, conversation=Path(f"conversations/{run}.md"), log=_log,
+                                     known=known)
+    _log(f"order {order_id}: {len(qa)} questions asked")
     _update_order(order_id, state="building", stage="mold", note="Writing the mold from the interview.")
     mold = await molds.from_interview(_brief_text(view), qa, tools, product_id=product_id, run_id=run,
-                                      order_id=order_id, version=FIRST_VERSION)
+                                      order_id=order_id, version=FIRST_VERSION, known=known)
     mold_path = molds.write(product_id, FIRST_VERSION, mold)
     _log(f"order {order_id}: mold {mold_path} with {len(mold.get('rules', []))} rules "
          f"({sum(1 for r in mold.get('rules', []) if r.get('default'))} defaults)")
@@ -311,15 +332,80 @@ async def change_generated(order_id: str, order: dict[str, Any], current: dict[s
     _update_order(order_id, state="building", stage="mold", note=f"Updating the mold for {version}.")
     mold = await molds.from_interview(bundle["brief"], bundle["qa"], _tools(run), product_id=product_id,
                                       run_id=run, order_id=order_id, version=version,
-                                      change_text=change_text, base=base)
+                                      change_text=change_text, base=base, known=_known(bundle["samples"]))
     molds.write(product_id, version, mold)
     _update_order(order_id, state="building", stage="implement", note=f"Building {version}.")
+    # Edit the live code only if it was good; otherwise build the new version fresh from the updated mold.
+    prev_gate = Path(f"gate/{product_id}-{current['version']}.json")
+    g = json.loads(prev_gate.read_text()) if prev_gate.exists() else {}
+    good = g.get("total") and g.get("passed", 0) / g["total"] >= 0.8
+    _log(f"order {order_id}: building {version} " + ("from the live code" if good else
+         f"fresh from the mold (live version passed {g.get('passed')}/{g.get('total')} checks)"))
     rel = await builder.build_version(product_id=product_id, version=version, mold=mold, tools=_tools(run),
                                       samples=bundle["samples"], run_id=run, order_id=order_id,
-                                      previous=Path(current["code_path"]).read_text(), change_text=change_text)
+                                      previous=Path(current["code_path"]).read_text() if good else None,
+                                      change_text=change_text)
     return dict(current, version=version, code_path=rel["path"], commit=rel["commit"], change_order=order_id,
                 timezone=mold.get("timezone") or current.get("timezone"),
                 person_status=(mold.get("statuses") or {}).get("person") or current.get("person_status"))
+
+
+def _next_patch(version: str) -> str:
+    major, minor, patch = (version.split(".") + ["0", "0"])[:3]
+    return f"{major}.{minor}.{int(patch) + 1}"
+
+
+def hotfix_file(product_id: str) -> Path:
+    return Path(config.WORKDIR) / f"hotfix-{_safe(product_id)}"
+
+
+async def hotfix(product_id: str, reason: str) -> None:
+    """A release that no change order asked for: same mold, rebuilt with what the shift showed.
+
+    Built, gated and committed like any version, then switched in this process
+    (blue-green: the new version starts beside the live one, then takes the traffic).
+    """
+    from harness.discovery import mold as molds
+    from harness.factory import build as builder
+
+    restore(product_id)
+    current = idempotency.store().get("products", product_id)
+    if not current or current.get("app") != "generated":
+        _log(f"hotfix {product_id}: no generated product live; nothing done")
+        return
+    run = current["run_id"]
+    version = _next_patch(current["version"])
+    bundle = json.loads(Path(f"ledger/discovery-{run}.json").read_text())
+    mold = molds.load(product_id, current["version"])
+    mold["version"] = version
+    molds.write(product_id, version, mold)
+    _log(f"hotfix {product_id}: building {version} beside {current['version']} ({reason[:120]})")
+    rel = await builder.build_version(product_id=product_id, version=version, mold=mold, tools=_tools(run),
+                                      samples=bundle["samples"], run_id=run,
+                                      order_id=current.get("base_order") or product_id,
+                                      change_text=f"Hotfix: {reason}", kind="hotfix")
+    product = dict(current, version=version, code_path=rel["path"], commit=rel["commit"], hotfix=reason)
+    _go_live(product)
+    _log(f"hotfix {product_id}: {version} live (commit {rel['commit'][:10]}); {current['version']} kept registered")
+
+
+async def hotfix_watch() -> None:
+    """Pick up `uv run harness hotfix <product> <reason>` requests without stopping traffic."""
+    while True:
+        for f in Path(config.WORKDIR).glob("hotfix-*"):
+            if f.suffix in (".done", ".failed"):
+                continue
+            try:
+                req = json.loads(f.read_text())
+                f.rename(f.with_suffix(".running"))
+                await hotfix(req["product_id"], req["reason"])
+                f.with_suffix(".running").rename(f.with_suffix(".done"))
+            except Exception as e:
+                _log(f"hotfix failed ({type(e).__name__}: {str(e)[:200]})")
+                for g in (f, f.with_suffix(".running")):
+                    if g.exists():
+                        g.rename(f.with_suffix(".failed"))
+        await anyio.sleep(2)
 
 
 def waiting_at_gate(order_id: str) -> list[str]:

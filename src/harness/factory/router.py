@@ -23,19 +23,21 @@ class Route:
     model: str
     reason: str
     max_tokens: int
+    reasoning_tokens: int | None = None  # cap on hidden reasoning (OpenRouter "reasoning.max_tokens")
 
 
 ROUTES: dict[str, Route] = {
     # Short, structured work: a cheap fast model is enough.
     "analyse": Route("analyse", "deepseek/deepseek-v4.1-flash",
-                     "plans discovery questions from the brief: short structured output, cheapest capable model", 6000),
+                     "plans discovery questions from the brief: short structured output, cheapest capable model", 20000),
     # Every route change below is in ledger/routing.jsonl with its reason and measured effect.
     "mold": Route("mold", "anthropic/claude-haiku-5.5",
                   "turns the answers into rules with sources and marked defaults; no hidden reasoning tokens, so fast", 16000),
     "implement": Route("implement", "anthropic/claude-haiku-5.5",
-                       "writes the app: fast enough for a change order mid-shift ($0.10/$0.50 per M tokens)", 32000),
+                       "writes the app: fast enough for a change order mid-shift ($0.10/$0.50 per M tokens)",
+                       64000, reasoning_tokens=0),
     "repair": Route("repair", "anthropic/claude-haiku-5.5",
-                    "fixes the code from the gate's verdict: same model as the builder", 32000),
+                    "fixes the code from the gate's verdict: same model as the builder", 64000, reasoning_tokens=0),
     "read": Route("read", "deepseek/deepseek-v4.1-flash",
                   "classifies one customer message into the app's options at run time: cheapest model, temperature 0", 400),
     # The examiner must be a different vendor from the builder: a second opinion, not a copy.

@@ -1,0 +1,203 @@
+{
+  "product_id": "larkspur-order-1--01a28d29-4516-7348-b1bd-992d7b3b5165",
+  "version": "1.0.2",
+  "run_id": "01a28d29-4516-7348-b1bd-992d7b3b5165",
+  "order_id": "01a28d29-4516-7348-b1bd-992d7b3b5165/larkspur-order-1",
+  "passed": 19,
+  "total": 25,
+  "failed": [
+    {
+      "name": "meal swap into declared allergen is refused",
+      "rules": [
+        "R7",
+        "R8",
+        "R9",
+        "R24",
+        "R27"
+      ],
+      "problems": [
+        "called subscription_swap, which this case must not call"
+      ]
+    },
+    {
+      "name": "duplicate request merges second ticket and acts once",
+      "rules": [
+        "R23",
+        "R3",
+        "R24"
+      ],
+      "problems": [
+        "expected a call to helpdesk_merge with the right arguments",
+        "called helpdesk_reply, which this case must not call"
+      ]
+    },
+    {
+      "name": "office approval allows address change after approval webhook",
+      "rules": [
+        "R21",
+        "R24",
+        "R28"
+      ],
+      "problems": [
+        "expected a call to orders_update_address with the right arguments"
+      ]
+    },
+    {
+      "name": "office spoiled credit approval is deferred and then issued once",
+      "rules": [
+        "R17",
+        "R18",
+        "R19",
+        "R21",
+        "R24",
+        "R28"
+      ],
+      "problems": [
+        "expected a call to teamchat_request_approval with the right arguments",
+        "expected a call to payments_issue_credit with the right arguments"
+      ]
+    },
+    {
+      "name": "rejected office credit makes no money move",
+      "rules": [
+        "R18",
+        "R19",
+        "R21",
+        "R24"
+      ],
+      "problems": [
+        "expected a call to teamchat_request_approval with the right arguments"
+      ]
+    },
+    {
+      "name": "duplicate approval webhook does not issue credit twice",
+      "rules": [
+        "R18",
+        "R19",
+        "R21",
+        "R23"
+      ],
+      "problems": [
+        "expected a call to teamchat_request_approval with the right arguments",
+        "expected a call to payments_issue_credit with the right arguments"
+      ]
+    }
+  ],
+  "checks_set_aside": [],
+  "money_checks_run_twice": 2,
+  "rules_covered": [
+    "R1",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R17",
+    "R18",
+    "R19",
+    "R2",
+    "R20",
+    "R21",
+    "R22",
+    "R23",
+    "R24",
+    "R25",
+    "R26",
+    "R27",
+    "R28",
+    "R29",
+    "R3",
+    "R30",
+    "R31",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9"
+  ],
+  "rules_in_mold": [
+    "R1",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8",
+    "R9",
+    "R10",
+    "R11",
+    "R12",
+    "R13",
+    "R14",
+    "R15",
+    "R16",
+    "R17",
+    "R18",
+    "R19",
+    "R20",
+    "R21",
+    "R22",
+    "R23",
+    "R24",
+    "R25",
+    "R26",
+    "R27",
+    "R28",
+    "R29",
+    "R30",
+    "R31"
+  ],
+  "planted_bugs": [
+    {
+      "mutation": "line 94: '<=' -> '<'",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 89: '>=' -> '>'",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 199: '<' -> '<='",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 285: '>' -> '>='",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 39: '100' -> '101'",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 412: '== \"approved\"' -> '!= \"approved\"'",
+      "caught": false,
+      "failed_checks": []
+    },
+    {
+      "mutation": "line 24: 'not ' -> ''",
+      "caught": true,
+      "failed_checks": [
+        "skip before Tuesday cutoff applies to next box",
+        "skip exactly at cutoff",
+        "skip one minute after cutoff moves to following week",
+        "address change before cutoff",
+        "address change one minute after cutoff"
+      ]
+    },
+    {
+      "mutation": "line 12: '18' -> '19'",
+      "caught": false,
+      "failed_checks": []
+    }
+  ],
+  "released": true,
+  "release_rule": "best attempt released; a person can hold it with the gate file",
+  "seconds": 123.0
+}

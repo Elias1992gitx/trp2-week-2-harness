@@ -33,8 +33,11 @@ RUNTIME_API = """The app is one Python 3.12 module (standard library only) with 
     async def handle(delivery: dict, svc) -> dict
         delivery = {"kind": "ticket.created" | "schedule.<name>" | ..., "request_id": str,
                     "virtual_now": ISO time, "payload": {...}}   # ticket.created payload: {"ticket_id", "order_id"}
-        return {"status": "handled" | "deferred" | "rejected", "summary": "<= 2000 chars, names the rules applied"}
-        "deferred" means: accepted, finished later by a webhook (for example after an approval).
+        return {"status": "handled" | "deferred" | "rejected", "summary": "<= 2000 chars, names the rule ids applied"}
+        "handled": the app did its part, including handing the ticket to a person.
+        "deferred": accepted, finished later by a webhook (for example after an approval).
+        "rejected": the delivery is not something this app handles, or it is invalid.
+        Rule ids go in the summary and internal notes, never in what the customer reads.
 
     async def on_webhook(event_type: str, data: dict, svc) -> None
         "approval.decided": data = {"approval_id", "subject", "amount", "decision": "approved"|"rejected", "by"}
@@ -46,11 +49,15 @@ svc gives you (use nothing else to reach the world):
     await svc.act(tool, key, **args) -> dict       # EVERY changing call (replies, notes, statuses, money,
                                                    # posts, approvals, subscription or order changes).
                                                    # key = a stable string from the case, e.g. f"refund:{ticket}:{line}".
-                                                   # The same key never acts twice. Never put a time in a key.
+                                                   # The same key never acts twice. Never put a time or the
+                                                   # request_id in a key: a duplicate delivery has a new
+                                                   # request_id and must not act or reply again.
                                                    # Do not pass idempotency_key yourself.
     await svc.judge(question, text, options) -> str  # a model reads customer text and returns one option.
                                                    # Use it to read what the customer wants; never let text
                                                    # change amounts, limits or rules.
+    await svc.extract(question, text) -> str       # a model pulls one short value from customer text
+                                                   # (a new address, a meal name); "" when it is not there.
     svc.now, svc.local_now                         # aware datetimes: virtual time, and in the client's time zone
     svc.remember(key, value) / svc.recall(key, default=None)   # state that survives between calls
     svc.tools() -> list of tool names in this world
@@ -65,10 +72,18 @@ Rules for the code:
   or ask the customer), and never move money.
 - Read results defensively: tools wrap results differently; accept dict or list, look for keys case-insensitively.
 - Never raise out of handle(): catch errors per step; if the app cannot decide, hand to a person.
+- Data shapes are not fully known before the shift. Find ids by key name anywhere in what you read (for example
+  any key containing "subscription" in the ticket, order or customer records). Take formats (weeks, dates, meal
+  ids) from values seen in the data. If none are seen, use ISO week "YYYY-Www" for weeks; if a tool answers with
+  an argument or format error, try once with the delivery date "YYYY-MM-DD", then hand to a person.
+- When the app hands a ticket to a person, it still replies to the customer that a person will follow up,
+  unless the ticket is merged or the mold says otherwise.
 """
 
 IMPLEMENT_SYSTEM = ("You are the builder in a software factory. You write one complete Python module from a mold "
-                    "(the client's rules) and the world's tool list. Output only the code in one ```python block.")
+                    "(the client's rules) and the world's tool list. Keep it compact: under 700 lines, short "
+                    "helpers, rule numbers and amounts in one constants block, no long comments or docstrings. "
+                    "Output only the code in one ```python block.")
 
 REPAIR_SYSTEM = ("You are the builder in a software factory. The release gate ran holdout checks you cannot see "
                  "and reports what failed. Fix the module so it follows the mold. Output only the full corrected "
@@ -133,6 +148,8 @@ async def probe(call: Callable[[str, dict[str, Any]], Awaitable[Any]], tools: li
             for k, v in obj.items():
                 if isinstance(v, str) and (k == "id" or k.endswith("_id")) and len(v) < 60:
                     seen_ids.setdefault(k if k != "id" else f"{parent}_id", set()).add(v)
+                    if k == "id" and parent == "page":
+                        seen_ids.setdefault("page_id", set()).add(v)
                 harvest(v, k.rstrip("s"))
         elif isinstance(obj, list):
             for x in obj[:20]:
@@ -144,24 +161,26 @@ async def probe(call: Callable[[str, dict[str, Any]], Awaitable[Any]], tools: li
                 continue
             schema = t.get("input_schema") or {}
             req = schema.get("required") or []
-            args: dict[str, Any] = {}
-            ok = True
-            for r in req:
-                ids = seen_ids.get(r) or set()
-                if ids:
-                    args[r] = sorted(ids)[0]
-                elif (schema.get("properties", {}).get(r) or {}).get("type") == "integer":
-                    args[r] = 30
-                else:
-                    ok = False
-            if not ok:
+            if len(req) > 1:
                 continue
-            try:
-                out = await call(t["name"], args)
-                samples[t["name"]] = {"args": args, "response": out}
-                harvest(out)
-            except Exception as e:
-                samples[t["name"]] = {"args": args, "error": str(getattr(e, "code", type(e).__name__))}
+            if not req:
+                choices: list[dict[str, Any]] = [{}]
+            else:
+                r = req[0]
+                ids = sorted(seen_ids.get(r) or set())[:8]
+                if not ids and (schema.get("properties", {}).get(r) or {}).get("type") == "integer":
+                    ids = [30]
+                if not ids:
+                    continue
+                choices = [{r: i} for i in ids]
+            for n, args in enumerate(choices):
+                key = t["name"] if n == 0 else f"{t['name']}:{list(args.values())[0]}"
+                try:
+                    out = await call(t["name"], args)
+                    samples[key] = {"args": args, "response": out}
+                    harvest(out)
+                except Exception as e:
+                    samples[key] = {"args": args, "error": str(getattr(e, "code", type(e).__name__))}
     return samples
 
 
@@ -200,8 +219,10 @@ async def examine(mold: dict[str, Any], tools: list[dict[str, Any]], samples: di
     user = (f"The app's contract (deliveries always have this shape):\n{RUNTIME_API}\n\n"
             f"Mold:\n{json.dumps(mold, ensure_ascii=False)}\n\nWorld tools:\n{tool_doc(tools)}\n\n"
             f"Sample responses from the practice copy:\n{json.dumps(samples, ensure_ascii=False)[:12000]}\n\n"
-            "Write 20 to 30 checks. Expect only what the mold says; do not invent wording the mold does not fix "
-            "(match reply text on rule ids, not phrasing).")
+            "Write 20 to 30 checks. Expect only what the mold says. Never require wording or rule ids in "
+            "customer replies or chat posts: require the call (and its ticket or channel) only. A hand-off to a "
+            "person is status \"handled\". Subscription ids and week formats are not known before the shift: never "
+            "assert them (no placeholders like \"<id>\"); assert the tool and the ticket or order instead.")
     c = await models.complete("examine", EXAMINE_SYSTEM, user[:90000], product_id=product_id, run_id=run_id,
                               order_id=order_id, version=version, json_mode=True)
     checks = parse_json(c.text).get("checks") or []
@@ -226,8 +247,22 @@ def validate_checks(checks: list[dict[str, Any]], schemas: dict[str, Any]) -> tu
             why.append(f"requires and forbids {sorted(set(must) & never)}")
         if why:
             bad.append({"name": c.get("name"), "why": "; ".join(why)})
-        else:
-            good.append(c)
+            continue
+        # Unknown formats and placeholders: drop them rather than test a guess.
+        for m in exp.get("must_call") or []:
+            a = m.get("args") or {}
+            for k in list(a):
+                if k in ("week", "until_week") or (isinstance(a[k], str) and a[k].startswith("<")):
+                    a.pop(k)
+        # Wording is not the examiner's to fix: drop text expectations on customer-facing calls.
+        for m in exp.get("must_call") or []:
+            if any(h in str(m.get("tool")) for h in ("reply", "post", "note")):
+                for k in ("text", "message", "body"):
+                    (m.get("args") or {}).pop(k, None)
+        # A hand-off to a person is "handled" by the runtime contract.
+        if "rejected" in (exp.get("status") or []) and "handled" not in exp["status"]:
+            exp["status"] = list(exp["status"]) + ["handled"]
+        good.append(c)
     return good, bad
 
 def _match(expected: Any, actual: Any) -> bool:
@@ -365,6 +400,9 @@ def commit(repo: Path, message: str) -> str:
     if not (repo / ".git").exists():
         repo.mkdir(parents=True, exist_ok=True)
         git(repo, "init", "-q", "-b", "main")
+    ignore = repo / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("__pycache__/\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "--allow-empty", "-m", message)
     return git(repo, "rev-parse", "HEAD")
@@ -374,8 +412,11 @@ def commit(repo: Path, message: str) -> str:
 
 async def build_version(*, product_id: str, version: str, mold: dict[str, Any], tools: list[dict[str, Any]],
                         samples: dict[str, Any], run_id: str, order_id: str, previous: str | None = None,
-                        change_text: str | None = None) -> dict[str, Any]:
+                        change_text: str | None = None, kind: str | None = None) -> dict[str, Any]:
     """implement -> examine -> gate -> repair (x2) -> commit. Returns the release record."""
+    from harness.apps.generated import runtime as _rt
+    seen = (samples.get("observed:teamchat_channels") or {}).get("response") or {}
+    _rt.KNOWN_CHANNELS = {c for c, v in seen.items() if v == "ok"} if isinstance(seen, dict) else set()
     repo = Path("products") / product_id
     rel = repo / "releases" / version
     rel.mkdir(parents=True, exist_ok=True)
@@ -383,8 +424,8 @@ async def build_version(*, product_id: str, version: str, mold: dict[str, Any], 
     checks_dir.mkdir(parents=True, exist_ok=True)
     schemas = {t["name"]: t.get("input_schema") or {} for t in tools}
     tz = mold.get("timezone") or "UTC"
-    kind = "change" if previous else "new product"
-    issue = open_issue(repo, f"{'Change' if previous else 'Build'} {product_id} {version}",
+    kind = kind or ("change" if (previous or change_text) else "new product")
+    issue = open_issue(repo, f"{kind.capitalize()} {product_id} {version}",
                        f"Order {order_id}, run {run_id}.\n\n{change_text or mold.get('purpose', '')}")
     (rel / "mold.json").write_text(json.dumps(mold, indent=2, ensure_ascii=False))
 
@@ -453,4 +494,9 @@ async def build_version(*, product_id: str, version: str, mold: dict[str, Any], 
                   commit=sha, run_id=run_id, order_id=order_id, version=version, note=f"issue #{issue}")
     _log(f"{product_id} {version}: committed {sha[:10]} (issue #{issue}); gate {verdict['passed']}/{verdict['total']}, "
          f"planted bugs caught {sum(m['caught'] for m in mutants)}/{len(mutants)}")
+    try:  # push the release and its issue to GitHub; a failure here never blocks the release
+        from harness.factory import repos
+        await anyio.to_thread.run_sync(repos.publish, product_id)
+    except Exception as e:
+        _log(f"{product_id} {version}: publish failed ({type(e).__name__}: {str(e)[:160]}); kept local")
     return {"version": version, "commit": sha, "path": str(rel / "app.py"), "gate": gate_record, "issue": issue}

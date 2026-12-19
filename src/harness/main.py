@@ -35,7 +35,23 @@ def run() -> None:
                 path.write_text("released\n")
                 print(f"release gate opened for {key}")
             return
-        raise SystemExit("usage: harness [--list-tools] | harness release <order_id>")
+        if len(args.command) >= 3 and args.command[0] == "hotfix":
+            import json as _json
+
+            from harness.factory import stages
+
+            path = stages.hotfix_file(args.command[1])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(_json.dumps({"product_id": args.command[1], "reason": " ".join(args.command[2:])}))
+            print(f"hotfix requested for {args.command[1]}; the running worker builds and switches it")
+            return
+        if len(args.command) == 2 and args.command[0] == "publish":
+            from harness.factory import repos
+
+            repos.publish(args.command[1])
+            return
+        raise SystemExit("usage: harness [--list-tools] | harness release <order_id> | harness publish <product_id> | "
+                         "harness hotfix <product_id> <reason>")
 
     if not config.SIMHOURS_RELAY_KEY:
         raise SystemExit(

@@ -36,7 +36,7 @@ OPS: dict[str, list[str]] = {
     "get_approval": ["teamchat_get_approval"],
 }
 
-RETRY_FOR_S = 75  # inside the 120 s delivery deadline
+RETRY_FOR_S = 25  # Sim Hours times out a deliver at 60 s; the channel answers by 45 s
 
 
 class ServiceError(RuntimeError):

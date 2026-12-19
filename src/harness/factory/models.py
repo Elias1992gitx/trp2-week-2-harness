@@ -70,6 +70,10 @@ async def complete(stage: str, system: str, user: str, *, product_id: str, run_i
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
+    if getattr(r, "reasoning_tokens", None) == 0:  # no hidden reasoning: the whole budget goes to the answer
+        payload["reasoning"] = {"enabled": False}
+    elif getattr(r, "reasoning_tokens", None):
+        payload["reasoning"] = {"max_tokens": r.reasoning_tokens}
     started = time.monotonic()
     outcome, note = "ok", ""
     data: dict[str, Any] = {}
@@ -90,10 +94,14 @@ async def complete(stage: str, system: str, user: str, *, product_id: str, run_i
             raise last  # type: ignore[misc]
         choice = (data.get("choices") or [{}])[0]
         text = (choice.get("message") or {}).get("content") or ""
+        reasoning = ((data.get("usage") or {}).get("completion_tokens_details") or {}).get("reasoning_tokens")
         if not text.strip():
-            raise ModelError(f"empty completion (finish_reason={choice.get('finish_reason')})")
+            raise ModelError(f"empty completion (finish_reason={choice.get('finish_reason')}, "
+                             f"reasoning_tokens={reasoning})")
         if choice.get("finish_reason") == "length":
             note = "stopped at max_tokens"
+        if reasoning:
+            note = (note + f"; reasoning_tokens={reasoning}").lstrip("; ")
         return Completion(text, data.get("model") or r.model, *_usage(data), time.monotonic() - started)
     except Exception as e:
         outcome, note = "error", f"{type(e).__name__}: {str(e)[:200]}"

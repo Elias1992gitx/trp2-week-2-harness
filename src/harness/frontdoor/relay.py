@@ -224,9 +224,13 @@ async def serve() -> None:
     global _background
     async with anyio.create_task_group() as background:
         _background = background
+        from harness.traffic import channel
+
+        channel.BACKGROUND = background
         for order_id in stages.unfinished_orders():
             _log(f"resuming order {order_id} after a restart")
             background.start_soon(_guarded, tools.resume_order, order_id)
+        background.start_soon(_guarded, stages.hotfix_watch)
         await _serve_forever()
 
 
